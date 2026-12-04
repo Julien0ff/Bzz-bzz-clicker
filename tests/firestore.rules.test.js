@@ -220,6 +220,20 @@ describe('saves', () => {
     await assertSucceeds(getDocs(collection(ctx('eve'), 'saves')))
   })
 
+  it('auto-save with mergeFields keeps the gifts friends sent', async () => {
+    await seed((db) => setDoc(doc(db, 'saves', 'alice'), { honey: 10, totalHoney: 1000, pendingGifts: [{ fromUid: 'bob' }] }))
+    const db = ctx('alice')
+    await assertSucceeds(setDoc(doc(db, 'saves', 'alice'), { honey: 20, totalHoney: 1010, lastSaved: 'now' }, { mergeFields: ['honey', 'totalHoney', 'lastSaved'] }))
+    const snap = await getDoc(doc(db, 'saves', 'alice'))
+    if (snap.data().pendingGifts.length !== 1) throw new Error('gift lost')
+  })
+
+  it('owner can remove a claimed gift', async () => {
+    const gift = { fromUid: 'bob', fromName: 'Bob', type: 'nectar', amount: 0, sentAt: 'now' }
+    await seed((db) => setDoc(doc(db, 'saves', 'alice'), { honey: 10, totalHoney: 1000, pendingGifts: [gift] }))
+    await assertSucceeds(updateDoc(doc(ctx('alice'), 'saves', 'alice'), { pendingGifts: arrayRemove(gift) }))
+  })
+
   it('friends can send one gift, non-friends cannot', async () => {
     const gift = (from) => ({ fromUid: from, fromName: 'x', type: 'nectar', amount: 0, sentAt: 'now' })
     await assertSucceeds(updateDoc(doc(ctx('bob'), 'saves', 'alice'), { pendingGifts: [gift('bob')] }))

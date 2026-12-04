@@ -19,7 +19,7 @@ import FeedbackModal from './components/UI/FeedbackModal'
 import ChangelogModal from './components/UI/ChangelogModal'
 import BanScreen from './components/UI/BanScreen'
 import { useGameLoop } from './hooks/useGameLoop'
-import { useSaveGame } from './hooks/useSaveGame'
+import { useSaveGame, saveGameNow } from './hooks/useSaveGame'
 import { doc, onSnapshot, setDoc } from 'firebase/firestore'
 import { db } from './firebase'
 import beeSrc from '/assets/Bee_(Dungeons).png'
@@ -348,26 +348,7 @@ function TopBar({ onOpenChangelog }) {
     e.stopPropagation()
     try {
       if (user && gameState) {
-        const { doc, setDoc } = await import('firebase/firestore')
-        const { db } = await import('./firebase')
-        const saveData = {
-          honey: gameState.honey,
-          totalHoney: gameState.totalHoney,
-          clickPower: gameState.clickPower,
-          honeyPerSecond: gameState.honeyPerSecond,
-          upgrades: gameState.upgrades,
-          clickUpgrades: gameState.clickUpgrades,
-          synergyUpgrades: gameState.synergyUpgrades || {},
-          totalClicks: gameState.totalClicks || 0,
-          playTime: gameState.playTime || 0,
-          achievements: gameState.achievements || [],
-          royalJelly: gameState.royalJelly || 0,
-          prestigeTalents: gameState.prestigeTalents || {},
-          pendingGifts: gameState.pendingGifts || [],
-          intermissionEnabled: gameState.intermissionEnabled || false,
-          lastSaved: new Date().toISOString(),
-        }
-        await setDoc(doc(db, 'saves', user.uid), saveData)
+        await saveGameNow(user.uid, gameState)
       }
     } catch (err) {
       console.error('Error saving before logout:', err)
@@ -406,26 +387,7 @@ function TopBar({ onOpenChangelog }) {
             onClick={async () => {
               if (user && gameState) {
                 try {
-                  const { doc, setDoc } = await import('firebase/firestore')
-                  const { db } = await import('./firebase')
-                  const saveData = {
-                    honey: gameState.honey,
-                    totalHoney: gameState.totalHoney,
-                    clickPower: gameState.clickPower,
-                    honeyPerSecond: gameState.honeyPerSecond,
-                    upgrades: gameState.upgrades,
-                    clickUpgrades: gameState.clickUpgrades,
-                    synergyUpgrades: gameState.synergyUpgrades || {},
-                    totalClicks: gameState.totalClicks || 0,
-                    playTime: gameState.playTime || 0,
-                    achievements: gameState.achievements || [],
-                    royalJelly: gameState.royalJelly || 0,
-                    prestigeTalents: gameState.prestigeTalents || {},
-                    pendingGifts: gameState.pendingGifts || [],
-                    intermissionEnabled: gameState.intermissionEnabled || false,
-                    lastSaved: new Date().toISOString(),
-                  }
-                  await setDoc(doc(db, 'saves', user.uid), saveData)
+                  await saveGameNow(user.uid, gameState)
                 } catch (err) {
                   console.error('Error forcing save:', err)
                 }

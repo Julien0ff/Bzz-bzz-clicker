@@ -2,8 +2,8 @@
 // Leaderboard — Top players ranking (with Friends filter)
 // ===================================================
 
-import React, { useEffect, useState } from 'react'
-import { collection, query, orderBy, limit, getDocs, onSnapshot, doc, getDoc } from 'firebase/firestore'
+import React, { useEffect, useRef, useState } from 'react'
+import { collection, query, orderBy, limit, onSnapshot, doc, getDoc } from 'firebase/firestore'
 import { db } from '../../firebase'
 import { formatNumber } from '../../data/upgrades'
 import { useAuth } from '../../contexts/AuthContext'
@@ -32,31 +32,39 @@ export default function Leaderboard() {
     loadFriends()
   }, [user])
 
+  // Profiles are cached: only the players shown are fetched, never the whole collection
+  const profileCacheRef = useRef({})
+
   useEffect(() => {
     const savesRef = collection(db, 'saves')
     const q = query(savesRef, orderBy('totalHoney', 'desc'), limit(50))
 
     const unsubscribe = onSnapshot(q, async (snapshot) => {
       try {
-        const usersRef = collection(db, 'users')
-        const usersSnapshot = await getDocs(usersRef)
-        const usersMap = {}
-        usersSnapshot.forEach(doc => {
-          usersMap[doc.id] = doc.data()
-        })
+        const cache = profileCacheRef.current
+        const missing = snapshot.docs.map((d) => d.id).filter((uid) => !(uid in cache))
+        await Promise.all(
+          missing.map(async (uid) => {
+            try {
+              const profile = await getDoc(doc(db, 'users', uid))
+              cache[uid] = profile.exists() ? profile.data() : null
+            } catch {
+              cache[uid] = null
+            }
+          })
+        )
 
-        const results = []
-        snapshot.forEach(doc => {
-          const data = doc.data()
-          const u = usersMap[doc.id]
-          results.push({
-            uid: doc.id,
+        const results = snapshot.docs.map((d) => {
+          const data = d.data()
+          const u = cache[d.id]
+          return {
+            uid: d.id,
             displayName: u?.displayName || 'Player',
             photoURL: u?.photoURL || null,
             totalHoney: data.totalHoney || 0,
             honeyPerSecond: data.honeyPerSecond || 0,
             royalJelly: data.royalJelly || 0,
-          })
+          }
         })
 
         setEntries(results)

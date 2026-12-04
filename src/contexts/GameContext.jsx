@@ -20,7 +20,7 @@ import {
 const GameContext = createContext(null)
 
 // --- Initial State ---
-const initialState = {
+export const initialState = {
   honey: 0,
   totalHoney: 0,        // lifetime total (for leaderboard)
   clickPower: 1,         // honey per click (base, before multipliers)
@@ -71,17 +71,41 @@ export function getEffectiveHPS(state) {
 
   const blessingMulti = state.blessingTimeLeft > 0 ? 10 : 1
   const prestigeProdMulti = getPrestigeProductionMultiplier(talents)
+  const friendMulti = 1 + Math.min(state.friendsCount || 0, 10) * 0.01
 
-  return (state.honeyPerSecond || 0) * achievementMulti * jellyMulti * frenzyMulti * blessingMulti * prestigeProdMulti
+  return (state.honeyPerSecond || 0) * achievementMulti * jellyMulti * friendMulti * frenzyMulti * blessingMulti * prestigeProdMulti
 }
 
-// --- Combo Tiers ---
-const COMBO_TIERS = [
-  { threshold: 0,   multiplier: 1,   name: '' },
-  { threshold: 10,  multiplier: 1.5, name: 'COMBO x1.5' },
-  { threshold: 25,  multiplier: 2,   name: 'COMBO x2' },
-  { threshold: 50,  multiplier: 3,   name: 'COMBO x3' },
-  { threshold: 100, multiplier: 5,   name: '🔥 FIÈVRE x5 🔥' },
+// --- Offline earnings (no temporary buffs) ---
+export const OFFLINE_EFFICIENCY = 0.5        // 50% of the normal production
+export const OFFLINE_MAX_SECONDS = 8 * 3600  // capped at 8 hours
+
+export function computeOfflineEarnings(savedState, friendsCount = 0) {
+  if (!savedState?.lastSaved) return { seconds: 0, amount: 0 }
+  const elapsed = (Date.now() - new Date(savedState.lastSaved).getTime()) / 1000
+  if (!Number.isFinite(elapsed) || elapsed < 60) return { seconds: 0, amount: 0 }
+
+  const seconds = Math.min(elapsed, OFFLINE_MAX_SECONDS)
+  const talents = savedState.prestigeTalents || {}
+  const hps = calculateHPS(savedState.upgrades || {}, savedState.synergyUpgrades || {}, talents)
+  const effective = getEffectiveHPS({
+    ...savedState,
+    honeyPerSecond: hps,
+    friendsCount,
+    frenzyTimeLeft: 0,
+    blessingTimeLeft: 0,
+  })
+  const amount = effective * seconds * OFFLINE_EFFICIENCY
+  return { seconds, amount: Number.isFinite(amount) && amount > 0 ? amount : 0 }
+}
+
+// --- Combo Tiers (shared with the combo gauge in GamePage) ---
+export const COMBO_TIERS = [
+  { threshold: 0,   multiplier: 1,   name_fr: '',               name_en: '',              color: '#555' },
+  { threshold: 10,  multiplier: 1.5, name_fr: 'COMBO x1.5',     name_en: 'COMBO x1.5',    color: '#5dba3b' },
+  { threshold: 25,  multiplier: 2,   name_fr: 'COMBO x2',       name_en: 'COMBO x2',      color: '#ffaa00' },
+  { threshold: 50,  multiplier: 3,   name_fr: 'COMBO x3',       name_en: 'COMBO x3',      color: '#ff6600' },
+  { threshold: 100, multiplier: 5,   name_fr: '🔥 FIÈVRE x5 🔥', name_en: '🔥 FEVER x5 🔥', color: '#ff0040' },
 ]
 
 function getComboTier(comboCount) {
@@ -206,7 +230,7 @@ export function getGlobalDiscount(prestigeTalents, synergyUpgrades, upgrades) {
 }
 
 // --- Reducer ---
-function gameReducer(state, action) {
+export function gameReducer(state, action) {
   switch (action.type) {
     case 'CLICK': {
       const talents = state.prestigeTalents || {}
@@ -288,19 +312,25 @@ function gameReducer(state, action) {
 
       const hyperFrenzyLevel = getTalentLevel(talents, 'hyperFrenzy')
       const frenzyBase = 7 + (hyperFrenzyLevel * 5)
-      const frenzyMulti = state.frenzyTimeLeft > 0 ? frenzyBase : 1
 
-      const blessingMulti = state.blessingTimeLeft > 0 ? 10 : 1
       const prestigeProdMulti = getPrestigeProductionMultiplier(talents)
+
+      // Buffs only apply while they last: integrate exactly over the delta, so a
+      // long delta (background tab) does not keep frenzy/blessing on the whole time.
+      const frenzyTime = Math.min(delta, state.frenzyTimeLeft || 0)
+      const blessingTime = Math.min(delta, state.blessingTimeLeft || 0)
+      const buffedSeconds =
+        delta +
+        frenzyTime * (frenzyBase - 1) +
+        blessingTime * (10 - 1) +
+        Math.min(frenzyTime, blessingTime) * (frenzyBase - 1) * (10 - 1)
 
       const earned =
         state.honeyPerSecond *
-        delta *
+        buffedSeconds *
         achievementMulti *
         jellyMulti *
         friendMulti *
-        frenzyMulti *
-        blessingMulti *
         prestigeProdMulti
 
       // Decay combo if not clicking
@@ -536,6 +566,16 @@ function gameReducer(state, action) {
       }
     }
 
+    case 'ADD_HONEY': {
+      const amount = action.amount
+      if (!Number.isFinite(amount) || amount <= 0) return state
+      return { ...state, honey: state.honey + amount, totalHoney: state.totalHoney + amount }
+    }
+
+    case 'SET_GIFTS': {
+      return { ...state, pendingGifts: action.gifts || [] }
+    }
+
     case 'SET_LAST_SAVED': {
       return { ...state, lastSaved: action.time }
     }
@@ -591,6 +631,7 @@ export function GameProvider({ children }) {
 
   const value = {
     ...state,
+    friendsCount,
     click,
     tick,
     buyProductionUpgrade,

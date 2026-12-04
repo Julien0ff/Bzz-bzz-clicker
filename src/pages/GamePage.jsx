@@ -8,7 +8,7 @@ import HoneyCounter from '../components/Game/HoneyCounter'
 import UpgradeShop from '../components/Game/UpgradeShop'
 import FloatingBees from '../components/Game/FloatingBees'
 import GoldenBee from '../components/Game/GoldenBee'
-import { useGame, getTalentLevel } from '../contexts/GameContext'
+import { useGame, getTalentLevel, COMBO_TIERS } from '../contexts/GameContext'
 import { useLanguage } from '../contexts/LanguageContext'
 import { formatNumber } from '../data/upgrades'
 
@@ -24,16 +24,9 @@ export default function GamePage() {
   const hyperFrenzyLevel = getTalentLevel(prestigeTalents, 'hyperFrenzy')
   const frenzyMulti = 7 + (hyperFrenzyLevel * 5)
 
-  const COMBO_TIERS = [
-    { threshold: 0,   multiplier: 1,   name: '', color: '#555' },
-    { threshold: 10,  multiplier: 1.5, name: 'COMBO x1.5', color: '#5dba3b' },
-    { threshold: 25,  multiplier: 2,   name: 'COMBO x2', color: '#ffaa00' },
-    { threshold: 50,  multiplier: 3,   name: 'COMBO x3', color: '#ff6600' },
-    { threshold: 100, multiplier: 5,   name: language === 'fr' ? '🔥 FIÈVRE x5 🔥' : '🔥 FEVER x5 🔥', color: '#ff0040' },
-  ]
-
-  const tierInfo = COMBO_TIERS[comboTier] || COMBO_TIERS[0]
-  const nextTier = COMBO_TIERS[comboTier + 1]
+  const localizeTier = (tier) => tier && { ...tier, name: language === 'fr' ? tier.name_fr : tier.name_en }
+  const tierInfo = localizeTier(COMBO_TIERS[comboTier] || COMBO_TIERS[0])
+  const nextTier = localizeTier(COMBO_TIERS[comboTier + 1])
   const comboPercent = nextTier
     ? Math.min(100, ((comboCount - tierInfo.threshold) / (nextTier.threshold - tierInfo.threshold)) * 100)
     : 100

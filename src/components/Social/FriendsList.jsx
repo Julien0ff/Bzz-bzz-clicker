@@ -392,7 +392,13 @@ export default function FriendsList() {
 
   // --- Claim Gift ---
   const handleClaimGift = (index) => {
+    const gift = (gameState.pendingGifts || [])[index]
+    if (!gift) return
     gameState.dispatch({ type: 'CLAIM_GIFT', giftIndex: index })
+    // Remove it from the cloud save too, so it cannot be claimed again
+    updateDoc(doc(db, 'saves', user.uid), { pendingGifts: arrayRemove(gift) }).catch((err) =>
+      console.error('Error removing claimed gift:', err)
+    )
     window.dispatchEvent(
       new CustomEvent('system_toast', {
         detail: {

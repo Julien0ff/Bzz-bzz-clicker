@@ -2,16 +2,66 @@
 // Changelog Data — What's new in each version
 // ===================================================
 
-export const APP_VERSION = '4.7.0' // Version 4.7.0
+export const APP_VERSION = '4.7.1' // Version 4.7.1
 
 export const CHANGELOGS = [
+  {
+    version: '4.7.1',
+    title: '🛠️ Mise à Jour 4.7.1 : Gains Hors-Ligne & Correctifs',
+    title_fr: '🛠️ Mise à Jour 4.7.1 : Gains Hors-Ligne & Correctifs',
+    title_en: '🛠️ Update 4.7.1: Offline Earnings & Fixes',
+    date: '4 Décembre 2026',
+    badge: 'ACTUELLE',
+    highlights: [
+      {
+        type: 'new',
+        icon: '🌙',
+        label: 'Gains Hors-Ligne',
+        label_fr: 'Gains Hors-Ligne',
+        label_en: 'Offline Earnings',
+        desc: 'Vos abeilles travaillent pendant votre absence : 50% de votre production, jusqu\'à 8 heures.',
+        desc_fr: 'Vos abeilles travaillent pendant votre absence : 50% de votre production, jusqu\'à 8 heures.',
+        desc_en: 'Your bees keep working while you are away: 50% of your production, up to 8 hours.',
+      },
+      {
+        type: 'fix',
+        icon: '🏆',
+        label: 'Succès débloqués correctement',
+        label_fr: 'Succès débloqués correctement',
+        label_en: 'Achievements unlock properly',
+        desc: 'Les succès ne se débloquaient presque jamais en jeu. Ceux que vous méritez arrivent dès votre connexion !',
+        desc_fr: 'Les succès ne se débloquaient presque jamais en jeu. Ceux que vous méritez arrivent dès votre connexion !',
+        desc_en: 'Achievements almost never unlocked during play. The ones you earned are granted as soon as you log in!',
+      },
+      {
+        type: 'fix',
+        icon: '💾',
+        label: 'Sauvegarde plus fiable & production en arrière-plan',
+        label_fr: 'Sauvegarde plus fiable & production en arrière-plan',
+        label_en: 'Safer saves & background production',
+        desc: 'Sauvegarde à la fermeture de l\'onglet, plus aucun risque d\'écraser sa partie, et la ruche produit même quand l\'onglet est en arrière-plan.',
+        desc_fr: 'Sauvegarde à la fermeture de l\'onglet, plus aucun risque d\'écraser sa partie, et la ruche produit même quand l\'onglet est en arrière-plan.',
+        desc_en: 'Saves when the tab closes, no more risk of overwriting your game, and the hive keeps producing in a background tab.',
+      },
+      {
+        type: 'fix',
+        icon: '🎁',
+        label: 'Cadeaux entre amis réparés',
+        label_fr: 'Cadeaux entre amis réparés',
+        label_en: 'Friend gifts fixed',
+        desc: 'Les pots de nectar envoyés par vos amis arrivent enfin en temps réel.',
+        desc_fr: 'Les pots de nectar envoyés par vos amis arrivent enfin en temps réel.',
+        desc_en: 'Nectar pots sent by your friends now arrive in real time.',
+      },
+    ],
+  },
+
   {
     version: '4.7.0',
     title: '👑 Mise à Jour 4.7.0 : Extension Céleste, Multivers & Bilinguisme FR/EN',
     title_fr: '👑 Mise à Jour 4.7.0 : Extension Céleste, Multivers & Bilinguisme FR/EN',
     title_en: '👑 Update 4.7.0: Celestial Expansion, Multiverse & FR/EN Bilingual System',
     date: '20 Août 2026',
-    badge: 'ACTUELLE',
     highlights: [
       {
         type: 'new',
