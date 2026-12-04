@@ -5,7 +5,7 @@
 import React, { useState, useEffect } from 'react'
 import { useAuth } from '../../contexts/AuthContext'
 import { db } from '../../firebase'
-import { collection, addDoc, getDocs, query, orderBy, deleteDoc, doc, updateDoc, where, setDoc, serverTimestamp } from 'firebase/firestore'
+import { collection, getDoc, getDocs, query, orderBy, deleteDoc, doc, updateDoc, where, setDoc, serverTimestamp } from 'firebase/firestore'
 import ConfirmModal from '../UI/ConfirmModal'
 import emailjs from '@emailjs/browser'
 
@@ -15,11 +15,60 @@ function generateKey() {
   for (let s = 0; s < 3; s++) {
     let segment = ''
     for (let i = 0; i < 4; i++) {
-      segment += chars.charAt(Math.floor(Math.random() * chars.length))
+      const rand = new Uint32Array(1)
+      crypto.getRandomValues(rand)
+      segment += chars.charAt(rand[0] % chars.length)
     }
     segments.push(segment)
   }
   return segments.join('-')
+}
+
+// The document ID of a license key is the key itself, so players can check a key
+// they know (get) without being able to list them all. Never overwrite a key.
+async function createLicenseKey(extraFields = {}) {
+  for (let attempt = 0; attempt < 5; attempt++) {
+    const key = generateKey()
+    const keyRef = doc(db, 'licenseKeys', key)
+    const existing = await getDoc(keyRef)
+    if (existing.exists()) continue
+    const data = {
+      key,
+      used: false,
+      usedBy: null,
+      usedAt: null,
+      createdAt: new Date().toISOString(),
+      ...extraFields,
+    }
+    await setDoc(keyRef, data)
+    return { id: key, ...data }
+  }
+  throw new Error('Impossible de générer une clé unique.')
+}
+
+// Old keys were stored with a random document ID: move them to ID = key
+async function migrateLegacyKeys(keysData) {
+  const migrated = []
+  for (const k of keysData) {
+    if (!k.key || k.id === k.key) {
+      migrated.push(k)
+      continue
+    }
+    try {
+      const { id, ...fields } = k
+      const targetRef = doc(db, 'licenseKeys', k.key)
+      const target = await getDoc(targetRef)
+      if (!target.exists()) {
+        await setDoc(targetRef, fields)
+      }
+      await deleteDoc(doc(db, 'licenseKeys', id))
+      migrated.push({ ...fields, id: k.key })
+    } catch (err) {
+      console.error('Key migration error:', err)
+      migrated.push(k)
+    }
+  }
+  return migrated
 }
 
 export default function AdminPanel() {
@@ -47,7 +96,7 @@ export default function AdminPanel() {
         const snapshotKeys = await getDocs(qKeys)
         const keysData = []
         snapshotKeys.forEach(doc => keysData.push({ id: doc.id, ...doc.data() }))
-        setKeys(keysData)
+        setKeys(await migrateLegacyKeys(keysData))
       } catch (err) { console.error('Error loading keys:', err) }
 
       // Load Feedbacks
@@ -73,9 +122,18 @@ export default function AdminPanel() {
       // Load All Users
       try {
         const usersRef = collection(db, 'users')
-        const snapshotUsers = await getDocs(usersRef)
+        const [snapshotUsers, snapshotAccounts] = await Promise.all([
+          getDocs(usersRef),
+          getDocs(collection(db, 'accounts')),
+        ])
+        // Emails are stored in accounts/{uid}, readable by the admin only
+        const emails = {}
+        snapshotAccounts.forEach(doc => { emails[doc.id] = doc.data().email })
         const usersData = []
-        snapshotUsers.forEach(doc => usersData.push({ id: doc.id, ...doc.data() }))
+        snapshotUsers.forEach(doc => {
+          const data = doc.data()
+          usersData.push({ id: doc.id, ...data, email: emails[doc.id] || data.email || null })
+        })
         setAllUsers(usersData)
       } catch (err) { console.error('Error loading users:', err) }
 
@@ -89,15 +147,7 @@ export default function AdminPanel() {
     try {
       const newKeys = []
       for (let i = 0; i < keysToGenerate; i++) {
-        const key = generateKey()
-        const docRef = await addDoc(collection(db, 'licenseKeys'), {
-          key,
-          used: false,
-          usedBy: null,
-          usedAt: null,
-          createdAt: new Date().toISOString(),
-        })
-        newKeys.push({ id: docRef.id, key, used: false, createdAt: new Date().toISOString() })
+        newKeys.push(await createLicenseKey())
       }
       setKeys(prev => [...newKeys, ...prev])
     } catch (err) {
@@ -154,16 +204,9 @@ export default function AdminPanel() {
   const handleAcceptKeyRequest = async (reqId, reqEmail) => {
     try {
       // Generate a key
-      const key = generateKey()
-      const docRef = await addDoc(collection(db, 'licenseKeys'), {
-        key,
-        used: false,
-        usedBy: null,
-        usedAt: null,
-        assignedTo: reqEmail, // custom field
-        createdAt: new Date().toISOString(),
-      })
-      setKeys(prev => [{ id: docRef.id, key, used: false, createdAt: new Date().toISOString() }, ...prev])
+      const newKey = await createLicenseKey({ assignedTo: reqEmail })
+      const key = newKey.key
+      setKeys(prev => [newKey, ...prev])
 
       // Mark request as accepted
       await updateDoc(doc(db, 'keyRequests', reqId), { status: 'accepted' })

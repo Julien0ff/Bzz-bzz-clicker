@@ -45,43 +45,22 @@
 
 ## 📜 Règles de Sécurité Firestore
 
-Pour que le jeu fonctionne (sauvegardes, profils, système de clés), votre base de données Firestore doit posséder ces règles :
+Les règles se trouvent dans [`firestore.rules`](firestore.rules). Elles garantissent notamment que :
 
-```javascript
-rules_version = '2';
-service cloud.firestore {
-  match /databases/{database}/documents {
-    // Vérifie si l'utilisateur possède la propriété isAdmin = true dans son profil
-    // OU si son email correspond à l'email de l'administrateur
-    function isAdmin() {
-      return request.auth != null && (
-        request.auth.token.email == 'ruebudu69@gmail.com' ||
-        get(/databases/$(database)/documents/users/$(request.auth.uid)).data.isAdmin == true
-      );
-    }
-    
-    match /users/{userId} {
-      allow read: if request.auth != null;
-      allow write: if request.auth != null && (request.auth.uid == userId || isAdmin());
-    }
-    match /saves/{userId} {
-      allow read: if request.auth != null;
-      allow write: if request.auth != null && (request.auth.uid == userId || isAdmin());
-    }
-    match /licenseKeys/{keyId} {
-      allow read: if true;
-      allow write: if true; 
-    }
-    match /keyRequests/{reqId} {
-      allow read: if isAdmin();
-      allow write: if true; // Tout le monde peut demander une clé
-    }
-    match /feedbacks/{fbId} {
-      allow read: if isAdmin();
-      allow write: if request.auth != null; // Seuls les connectés peuvent envoyer un feedback
-    }
-  }
-}
+*   un joueur ne peut ni se donner les droits admin, ni se débannir, ni modifier la sauvegarde d'un autre ;
+*   les clés de licence ne peuvent pas être listées ni falsifiées (l'ID du document est la clé elle-même) ;
+*   les emails sont stockés dans `accounts/{uid}`, lisibles uniquement par le joueur et l'admin ;
+*   le miel total d'une sauvegarde ne peut jamais baisser.
+
+**Déployer les règles** (au choix) :
+
+*   copier le contenu de `firestore.rules` dans *Console Firebase → Firestore Database → Règles → Publier* ;
+*   ou : `npx firebase-tools deploy --only firestore:rules --project <ID_DU_PROJET>`.
+
+**Tester les règles** (émulateur local, Java requis) :
+
+```bash
+npm run test:rules
 ```
 
 ## 👨‍💻 Développé par

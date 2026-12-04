@@ -5,12 +5,37 @@
 import React, { createContext, useContext, useState, useEffect } from 'react'
 import { auth, googleProvider, db } from '../firebase'
 import { signInWithPopup, signOut, onAuthStateChanged, createUserWithEmailAndPassword, signInWithEmailAndPassword, sendPasswordResetEmail, linkWithPopup, updateProfile } from 'firebase/auth'
-import { doc, getDoc, setDoc, updateDoc, collection, query, where, getDocs } from 'firebase/firestore'
+import { doc, getDoc, setDoc, updateDoc, collection, query, where, getDocs, writeBatch, deleteField } from 'firebase/firestore'
 
 const AuthContext = createContext(null)
 
 // Admin email — this account gets admin privileges automatically
 const ADMIN_EMAIL = 'ruebudu69@gmail.com'
+
+// Admin only when the email is verified (matches the Firestore rules)
+const isAdminUser = (firebaseUser) =>
+  firebaseUser?.email === ADMIN_EMAIL && firebaseUser?.emailVerified === true
+
+// Public profile (users/{uid}) never contains the email: it lives in accounts/{uid},
+// readable only by the player and the admin. The email is kept in local state only.
+const withEmail = (profile, firebaseUser) => ({ ...profile, email: firebaseUser?.email || null })
+
+// Creates the profile + account doc, and claims the license key, in one atomic batch
+async function createProfile(firebaseUser, profile, keyId = null) {
+  const batch = writeBatch(db)
+  batch.set(doc(db, 'users', firebaseUser.uid), profile)
+  if (firebaseUser.email) {
+    batch.set(doc(db, 'accounts', firebaseUser.uid), { email: firebaseUser.email })
+  }
+  if (keyId) {
+    batch.update(doc(db, 'licenseKeys', keyId), {
+      used: true,
+      usedBy: firebaseUser.uid,
+      usedAt: new Date().toISOString(),
+    })
+  }
+  await batch.commit()
+}
 
 export function AuthProvider({ children }) {
   const [user, setUser] = useState(null)
@@ -28,8 +53,19 @@ export function AuthProvider({ children }) {
           const profileDoc = await getDoc(doc(db, 'users', firebaseUser.uid))
           if (profileDoc.exists()) {
             const data = profileDoc.data()
+
+            // Migration: move the email out of the public profile
+            if (data.email) {
+              try {
+                await setDoc(doc(db, 'accounts', firebaseUser.uid), { email: firebaseUser.email || data.email })
+                await updateDoc(doc(db, 'users', firebaseUser.uid), { email: deleteField() })
+              } catch (migrationErr) {
+                console.warn('Email migration notice:', migrationErr)
+              }
+            }
+
             // Auto-unban and protect admin accounts
-            if (data.isAdmin || firebaseUser.email === ADMIN_EMAIL) {
+            if (data.isAdmin || isAdminUser(firebaseUser)) {
               data.isAdmin = true
               if (data.isBanned) {
                 await updateDoc(doc(db, 'users', firebaseUser.uid), {
@@ -40,7 +76,7 @@ export function AuthProvider({ children }) {
                 data.banReason = null
               }
             }
-            setUserProfile(data)
+            setUserProfile(withEmail(data, firebaseUser))
           }
         } catch (err) {
           console.error('Error loading profile:', err)
@@ -62,16 +98,17 @@ export function AuthProvider({ children }) {
       setError(null)
       const normalizedKey = key.trim().toUpperCase()
 
-      // Look for the key in Firestore
-      const keysRef = collection(db, 'licenseKeys')
-      const q = query(keysRef, where('key', '==', normalizedKey))
-      const snapshot = await getDocs(q)
-
-      if (snapshot.empty) {
+      if (!normalizedKey || normalizedKey.includes('/')) {
         throw new Error('Clé invalide. Vérifiez votre saisie.')
       }
 
-      const keyDoc = snapshot.docs[0]
+      // The document ID is the key itself (keys cannot be listed by players)
+      const keyDoc = await getDoc(doc(db, 'licenseKeys', normalizedKey))
+
+      if (!keyDoc.exists()) {
+        throw new Error('Clé invalide. Vérifiez votre saisie.')
+      }
+
       const keyData = keyDoc.data()
 
       if (keyData.used) {
@@ -105,28 +142,20 @@ export function AuthProvider({ children }) {
           return false
         }
 
-        // Create user profile
+        // Create user profile (+ claim the key atomically)
         const profile = {
           uid: firebaseUser.uid,
           displayName: firebaseUser.displayName || 'Joueur',
-          email: firebaseUser.email,
           photoURL: firebaseUser.photoURL,
           createdAt: new Date().toISOString(),
           licenseKey: keyDocId,
-          isAdmin: firebaseUser.email === ADMIN_EMAIL,
+          isAdmin: isAdminUser(firebaseUser),
         }
 
-        await setDoc(profileRef, profile)
-        setUserProfile(profile)
-
-        // Mark key as used
-        await updateDoc(doc(db, 'licenseKeys', keyDocId), {
-          used: true,
-          usedBy: firebaseUser.uid,
-          usedAt: new Date().toISOString(),
-        })
+        await createProfile(firebaseUser, profile, keyDocId)
+        setUserProfile(withEmail(profile, firebaseUser))
       } else {
-        setUserProfile(profileDoc.data())
+        setUserProfile(withEmail(profileDoc.data(), firebaseUser))
       }
 
       return true
@@ -150,18 +179,17 @@ export function AuthProvider({ children }) {
 
       if (!profileDoc.exists()) {
         // Auto-create admin profile if it's the admin email
-        if (firebaseUser.email === ADMIN_EMAIL) {
+        if (isAdminUser(firebaseUser)) {
           const profile = {
             uid: firebaseUser.uid,
             displayName: firebaseUser.displayName || 'Admin',
-            email: firebaseUser.email,
             photoURL: firebaseUser.photoURL,
             createdAt: new Date().toISOString(),
             licenseKey: null,
             isAdmin: true,
           }
-          await setDoc(profileRef, profile)
-          setUserProfile(profile)
+          await createProfile(firebaseUser, profile)
+          setUserProfile(withEmail(profile, firebaseUser))
           return true
         }
 
@@ -170,7 +198,7 @@ export function AuthProvider({ children }) {
         return false
       }
 
-      setUserProfile(profileDoc.data())
+      setUserProfile(withEmail(profileDoc.data(), firebaseUser))
       return true
     } catch (err) {
       console.error('Sign in error:', err)
@@ -191,27 +219,18 @@ export function AuthProvider({ children }) {
       const result = await createUserWithEmailAndPassword(auth, email, password)
       const firebaseUser = result.user
 
-      // Create user profile
+      // Create user profile (+ claim the key atomically)
       const profile = {
         uid: firebaseUser.uid,
         displayName: pseudo || 'Joueur',
-        email: firebaseUser.email,
         photoURL: null,
         createdAt: new Date().toISOString(),
         licenseKey: keyDocId,
-        isAdmin: firebaseUser.email === ADMIN_EMAIL,
+        isAdmin: isAdminUser(firebaseUser),
       }
 
-      const profileRef = doc(db, 'users', firebaseUser.uid)
-      await setDoc(profileRef, profile)
-      setUserProfile(profile)
-
-      // Mark key as used
-      await updateDoc(doc(db, 'licenseKeys', keyDocId), {
-        used: true,
-        usedBy: firebaseUser.uid,
-        usedAt: new Date().toISOString(),
-      })
+      await createProfile(firebaseUser, profile, keyDocId)
+      setUserProfile(withEmail(profile, firebaseUser))
 
       return true
     } catch (err) {
@@ -240,18 +259,17 @@ export function AuthProvider({ children }) {
 
       if (!profileDoc.exists()) {
         // Auto-create admin profile if it's the admin email
-        if (firebaseUser.email === ADMIN_EMAIL) {
+        if (isAdminUser(firebaseUser)) {
           const profile = {
             uid: firebaseUser.uid,
             displayName: 'Admin',
-            email: firebaseUser.email,
             photoURL: null,
             createdAt: new Date().toISOString(),
             licenseKey: null,
             isAdmin: true,
           }
-          await setDoc(profileRef, profile)
-          setUserProfile(profile)
+          await createProfile(firebaseUser, profile)
+          setUserProfile(withEmail(profile, firebaseUser))
           return true
         }
 
@@ -260,7 +278,7 @@ export function AuthProvider({ children }) {
         return false
       }
 
-      setUserProfile(profileDoc.data())
+      setUserProfile(withEmail(profileDoc.data(), firebaseUser))
       return true
     } catch (err) {
       console.error('Email sign in error:', err)
@@ -380,7 +398,7 @@ export function AuthProvider({ children }) {
     if (!user) return
 
     // Admin immunity & simulation mode
-    if (userProfile?.isAdmin || user.email === ADMIN_EMAIL) {
+    if (userProfile?.isAdmin || isAdminUser(user)) {
       console.warn('[Anti-Cheat Admin Bypass Triggered]', reason)
       window.dispatchEvent(
         new CustomEvent('system_toast', {
@@ -412,16 +430,16 @@ export function AuthProvider({ children }) {
   const unbanUserByEmail = async (targetEmail) => {
     try {
       setError(null)
-      const usersRef = collection(db, 'users')
-      const q = query(usersRef, where('email', '==', targetEmail))
+      const accountsRef = collection(db, 'accounts')
+      const q = query(accountsRef, where('email', '==', targetEmail.trim()))
       const snapshot = await getDocs(q)
       
       if (snapshot.empty) {
         throw new Error('Utilisateur non trouvé avec cet email.')
       }
 
-      const userDoc = snapshot.docs[0]
-      await updateDoc(doc(db, 'users', userDoc.id), { isBanned: false })
+      const accountDoc = snapshot.docs[0]
+      await updateDoc(doc(db, 'users', accountDoc.id), { isBanned: false, banReason: null })
       return true
     } catch (err) {
       console.error('Unban error:', err)

@@ -1,0 +1,234 @@
+rules_version = '2';
+
+// ===================================================
+// Bee Clicker — Firestore Security Rules
+// ===================================================
+// Principes :
+//  - Rien n'est autorisé par défaut ; chaque collection liste ce qui l'est.
+//  - Un joueur ne peut jamais modifier lui-même isAdmin, isBanned (sauf
+//    s'auto-bannir), banReason, bannedAt, licenseKey, uid ou createdAt.
+//  - Les emails ne sont plus dans users/{uid} (lisible par tous) mais dans
+//    accounts/{uid} (lisible par le joueur et l'admin seulement).
+//  - Les clés de licence ont pour ID la clé elle-même : on peut vérifier une
+//    clé qu'on connaît (get), mais personne d'autre que l'admin ne peut les
+//    lister.
+// Déploiement : `firebase deploy --only firestore:rules`
+// ou copier-coller ce fichier dans Console Firebase > Firestore > Règles.
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // ---------- Helpers ----------
+    function signedIn() {
+      return request.auth != null;
+    }
+
+    function isSelf(uid) {
+      return signedIn() && request.auth.uid == uid;
+    }
+
+    function userPath(uid) {
+      return /databases/$(database)/documents/users/$(uid);
+    }
+
+    function keyPath(keyId) {
+      return /databases/$(database)/documents/licenseKeys/$(keyId);
+    }
+
+    function isAdminEmail() {
+      return signedIn()
+        && request.auth.token.email == 'ruebudu69@gmail.com'
+        && request.auth.token.email_verified == true;
+    }
+
+    // isAdmin dans users/{uid} n'est modifiable que par un admin (voir plus bas),
+    // on peut donc lui faire confiance.
+    function isAdmin() {
+      return isAdminEmail()
+        || (signedIn() && get(userPath(request.auth.uid)).data.get('isAdmin', false) == true);
+    }
+
+    function notBanned() {
+      return get(userPath(request.auth.uid)).data.get('isBanned', false) != true;
+    }
+
+    function changedKeys() {
+      return request.resource.data.diff(resource.data).affectedKeys();
+    }
+
+    // La clé est réclamée par ce joueur dans le même batch que l'écriture en cours.
+    function keyClaimedBySelf(keyId) {
+      return keyId is string
+        && keyId.size() > 0
+        && get(keyPath(keyId)).data.used == false
+        && getAfter(keyPath(keyId)).data.usedBy == request.auth.uid;
+    }
+
+    // ---------- Users (profil public) ----------
+    match /users/{uid} {
+      allow read: if signedIn();
+
+      allow create: if isSelf(uid)
+        && request.resource.data.get('isBanned', false) == false
+        && (request.resource.data.get('isAdmin', false) == false || isAdminEmail())
+        && (isAdminEmail() || keyClaimedBySelf(request.resource.data.get('licenseKey', '')));
+
+      allow update: if isAdmin()
+        || (isSelf(uid) && ownerProfileUpdateOk())
+        || (signedIn() && !isSelf(uid) && crossUserUpdateOk());
+
+      allow delete: if isSelf(uid) || isAdmin();
+
+      function ownerProfileUpdateOk() {
+        let changed = changedKeys();
+        return !changed.hasAny(['isAdmin', 'uid', 'createdAt', 'isBanned', 'banReason', 'bannedAt', 'licenseKey'])
+          // Le client peut s'auto-bannir (anti-triche) mais jamais se débannir.
+          || (changed.hasOnly(['isBanned', 'banReason', 'bannedAt']) && request.resource.data.isBanned == true)
+          // Changement de clé depuis les paramètres (batch avec la clé).
+          || (changed.hasOnly(['licenseKey']) && keyClaimedBySelf(request.resource.data.licenseKey));
+      }
+
+      // Ce qu'un autre joueur a le droit de modifier dans mon profil.
+      function crossUserUpdateOk() {
+        let changed = changedKeys();
+        let me = request.auth.uid;
+        let reqBefore = resource.data.get('friendRequestsReceived', []);
+        let reqAfter = request.resource.data.get('friendRequestsReceived', []);
+        let friendsBefore = resource.data.get('friends', []);
+        return
+          // Envoyer une demande d'ami : ajouter UNE entrée à mon nom.
+          (changed.hasOnly(['friendRequestsReceived'])
+            && reqBefore.size() < 100
+            && reqAfter.size() == reqBefore.size() + 1
+            && reqAfter[reqAfter.size() - 1].fromUid == me)
+          // Retirer un ami : seulement se retirer soi-même.
+          || (changed.hasOnly(['friends'])
+            && friendsBefore.hasAny([me])
+            && request.resource.data.friends.toSet() == friendsBefore.toSet().difference([me].toSet()))
+          // Inviter en raid : seulement entre amis.
+          || (changed.hasOnly(['pendingRaidInvite']) && friendsBefore.hasAny([me]));
+      }
+    }
+
+    // ---------- Comptes (email) : joueur + admin uniquement ----------
+    match /accounts/{uid} {
+      allow get: if isSelf(uid) || isAdmin();
+      allow list: if isAdmin();
+      allow create, update: if (isSelf(uid)
+          && request.resource.data.keys().hasOnly(['email'])
+          && request.resource.data.email == request.auth.token.email)
+        || isAdmin();
+      allow delete: if isSelf(uid) || isAdmin();
+    }
+
+    // ---------- Sauvegardes ----------
+    match /saves/{uid} {
+      allow read: if signedIn();
+
+      allow create: if isSelf(uid) && notBanned() && validSave(request.resource.data);
+
+      allow update: if isAdmin()
+        || (isSelf(uid) && notBanned() && validSave(request.resource.data)
+            // Le miel total ne peut jamais baisser : empêche aussi d'écraser une
+            // bonne sauvegarde avec un état vide (chargement raté, vieil onglet).
+            && request.resource.data.totalHoney >= resource.data.get('totalHoney', 0))
+        || (signedIn() && !isSelf(uid) && giftOk(uid));
+
+      allow delete: if isSelf(uid) || isAdmin();
+
+      function validSave(d) {
+        // x * 0 == 0 est faux pour Infinity et NaN
+        return d.totalHoney is number && d.totalHoney >= 0 && d.totalHoney * 0 == 0
+          && d.honey is number && d.honey >= 0 && d.honey * 0 == 0;
+      }
+
+      // Un ami ajoute UN cadeau à son nom, sans toucher au reste.
+      function giftOk(uid) {
+        let before = resource.data.get('pendingGifts', []);
+        let after = request.resource.data.get('pendingGifts', []);
+        let gift = after[after.size() - 1];
+        return changedKeys().hasOnly(['pendingGifts'])
+          && before.size() < 50
+          && after.size() == before.size() + 1
+          && gift.fromUid == request.auth.uid
+          && gift.type == 'nectar'
+          && gift.amount == 0
+          && get(userPath(uid)).data.get('friends', []).hasAny([request.auth.uid]);
+      }
+    }
+
+    // ---------- Clés de licence (ID du document = la clé) ----------
+    match /licenseKeys/{keyId} {
+      allow get: if true;           // vérifier une clé qu'on connaît déjà
+      allow list: if isAdmin();     // personne d'autre ne peut les énumérer
+      allow create, delete: if isAdmin();
+      allow update: if isAdmin()
+        || (signedIn()
+          && resource.data.used == false
+          && changedKeys().hasOnly(['used', 'usedBy', 'usedAt'])
+          && request.resource.data.used == true
+          && request.resource.data.usedBy == request.auth.uid
+          // la clé doit être liée au profil dans le même batch
+          && getAfter(userPath(request.auth.uid)).data.get('licenseKey', '') == keyId);
+    }
+
+    // ---------- Demandes de clé (page de connexion, sans compte) ----------
+    match /keyRequests/{reqId} {
+      allow create: if request.resource.data.keys().hasOnly(['email', 'status', 'createdAt'])
+        && request.resource.data.status == 'pending'
+        && request.resource.data.email is string
+        && request.resource.data.email.size() <= 254;
+      allow read, update, delete: if isAdmin();
+    }
+
+    // ---------- Feedbacks ----------
+    match /feedbacks/{fbId} {
+      allow create: if signedIn()
+        && request.resource.data.userId == request.auth.uid
+        && request.resource.data.status == 'pending'
+        && request.resource.data.content is string
+        && request.resource.data.content.size() <= 5000;
+      allow read, update, delete: if isAdmin();
+    }
+
+    // ---------- Raids coop ----------
+    match /raids/{roomId} {
+      allow read: if signedIn();
+
+      allow create: if signedIn()
+        && request.resource.data.hostUid == request.auth.uid
+        && request.resource.data.players.keys().hasOnly([request.auth.uid])
+        && request.resource.data.status == 'lobby';
+
+      allow update: if isAdmin()
+        || (signedIn() && resource.data.hostUid == request.auth.uid
+            && request.resource.data.hostUid == request.auth.uid)
+        || (signedIn() && raidPlayerUpdateOk());
+
+      allow delete: if isAdmin()
+        || (signedIn() && (resource.data.hostUid == request.auth.uid
+            || resource.data.players.keys().hasOnly([request.auth.uid])));
+
+      // Un joueur non-hôte : rejoindre/quitter, prêt, dégâts, récompense, accélérer.
+      function raidPlayerUpdateOk() {
+        let d = request.resource.data;
+        let o = resource.data;
+        let me = request.auth.uid;
+        let changed = changedKeys();
+        return changed.hasOnly(['players', 'bossHp', 'status', 'cooldownUntil', 'claimedBy', 'speedUpCount'])
+          && (me in o.get('players', {}) || me in d.get('players', {}))
+          && d.get('players', {}).diff(o.get('players', {})).affectedKeys().hasOnly([me])
+          && d.get('claimedBy', {}).diff(o.get('claimedBy', {})).affectedKeys().hasOnly([me])
+          && d.get('bossHp', 0) <= o.get('bossHp', 0)
+          && d.get('speedUpCount', 0) >= o.get('speedUpCount', 0)
+          && (!changed.hasAny(['status']) || (o.status == 'fighting' && d.status == 'cooldown'));
+      }
+    }
+
+    // ---------- Événements serveur (intermission globale) ----------
+    match /serverEvents/{eventId} {
+      allow read: if true;
+      allow write: if isAdmin();
+    }
+  }
+}

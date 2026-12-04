@@ -44,19 +44,22 @@ function SettingsModal({ onClose, onOpenChangelog }) {
     setLoading(true)
     setMsg('')
     try {
-      const { doc, updateDoc } = await import('firebase/firestore')
+      const { doc, writeBatch } = await import('firebase/firestore')
       const { db } = await import('./firebase')
 
       const validation = await validateLicenseKey(newKey)
       if (validation.valid) {
-        await updateDoc(doc(db, 'licenseKeys', validation.keyDocId), {
+        // Key + profile must change together (enforced by Firestore rules)
+        const batch = writeBatch(db)
+        batch.update(doc(db, 'licenseKeys', validation.keyDocId), {
           used: true,
           usedBy: user.uid,
           usedAt: new Date().toISOString()
         })
-        await updateDoc(doc(db, 'users', user.uid), {
+        batch.update(doc(db, 'users', user.uid), {
           licenseKey: validation.keyDocId
         })
+        await batch.commit()
         setMsg(t('settings_key_success'))
         setNewKey('')
       } else {
@@ -158,6 +161,7 @@ function SettingsModal({ onClose, onOpenChangelog }) {
           const { deleteUser } = await import('firebase/auth')
 
           await deleteDoc(doc(db, 'saves', user.uid)).catch(console.error)
+          await deleteDoc(doc(db, 'accounts', user.uid)).catch(console.error)
           await deleteDoc(doc(db, 'users', user.uid)).catch(console.error)
 
           if (auth.currentUser) {
