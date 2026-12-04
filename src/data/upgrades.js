@@ -1203,6 +1203,34 @@ export function getClickUpgradeCost(upgrade, count, discountPercent = 0) {
 }
 
 /**
+ * Bulk purchase preview: how many units and for how much.
+ * amount: a number (1, 10, 100) or 'max' (as many as affordable).
+ * costAt(n) must return the price of the unit bought when n are owned.
+ */
+export function getBulkPurchase(costAt, owned, amount, honey, maxCount = Infinity) {
+  const room = Math.max(0, (maxCount || Infinity) - owned)
+  if (room === 0) return { quantity: 0, cost: 0, affordable: false }
+
+  if (amount === 'max') {
+    let quantity = 0
+    let cost = 0
+    while (quantity < room) {
+      const next = costAt(owned + quantity)
+      if (cost + next > honey) break
+      cost += next
+      quantity++
+    }
+    if (quantity === 0) return { quantity: 1, cost: costAt(owned), affordable: false }
+    return { quantity, cost, affordable: true }
+  }
+
+  const quantity = Math.min(room, amount)
+  let cost = 0
+  for (let i = 0; i < quantity; i++) cost += costAt(owned + i)
+  return { quantity, cost, affordable: honey >= cost }
+}
+
+/**
  * Calculate synergy upgrade cost
  */
 export function getSynergyCost(synergy, count) {

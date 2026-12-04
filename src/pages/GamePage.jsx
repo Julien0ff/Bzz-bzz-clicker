@@ -8,17 +8,23 @@ import HoneyCounter from '../components/Game/HoneyCounter'
 import UpgradeShop from '../components/Game/UpgradeShop'
 import FloatingBees from '../components/Game/FloatingBees'
 import GoldenBee from '../components/Game/GoldenBee'
-import { useGame, getTalentLevel, COMBO_TIERS } from '../contexts/GameContext'
+import QuestsPanel from '../components/Game/QuestsPanel'
+import SeasonBadge from '../components/Game/SeasonBadge'
+import { useGame, getTalentLevel, getEffectiveHPS, getFrenzyBaseDuration, COMBO_TIERS } from '../contexts/GameContext'
 import { useLanguage } from '../contexts/LanguageContext'
 import { formatNumber } from '../data/upgrades'
 
 export default function GamePage() {
   const [shopOpen, setShopOpen] = useState(false)
+  const [questsOpen, setQuestsOpen] = useState(false)
+  const gameState = useGame()
   const {
-    totalHoney, honeyPerSecond, clickPower,
+    totalHoney, clickPower,
     frenzyTimeLeft, clickStormTimeLeft, blessingTimeLeft,
-    comboCount, comboTier, prestigeTalents
-  } = useGame()
+    comboCount, comboTier, prestigeTalents, beeCollection, daily
+  } = gameState
+  const effectiveHps = getEffectiveHPS(gameState)
+  const questsReady = daily?.quests?.filter((q, i) => !daily.claimed?.[i] && (daily.progress?.[q.type] || 0) >= q.target).length || 0
   const { t, language } = useLanguage()
 
   const hyperFrenzyLevel = getTalentLevel(prestigeTalents, 'hyperFrenzy')
@@ -44,23 +50,22 @@ export default function GamePage() {
 
       {/* Main game area */}
       <div className="game-area">
-        {/* Active buff indicators */}
-        <div style={{ display: 'flex', flexDirection: 'column', gap: '4px', alignItems: 'center', minHeight: '40px' }}>
-          {frenzyTimeLeft > 0 && (
-            <div className="buff-indicator buff-frenzy">
-              {t('frenzy_active', { multi: frenzyMulti })} ({Math.ceil(frenzyTimeLeft)}s) ⚡
-            </div>
-          )}
-          {clickStormTimeLeft > 0 && (
-            <div className="buff-indicator buff-storm">
-              {t('click_storm_active')} ({Math.ceil(clickStormTimeLeft)}s) 💥
-            </div>
-          )}
-          {blessingTimeLeft > 0 && (
-            <div className="buff-indicator buff-blessing">
-              {t('blessing_active')} ({Math.ceil(blessingTimeLeft)}s) 👑
-            </div>
-          )}
+        {/* Active buffs, with a bar showing the time left */}
+        <div className="buff-list" aria-live="polite">
+          {[
+            { left: frenzyTimeLeft, max: getFrenzyBaseDuration(prestigeTalents, beeCollection), cls: 'buff-frenzy', label: t('frenzy_active', { multi: frenzyMulti }) },
+            { left: clickStormTimeLeft, max: 12, cls: 'buff-storm', label: t('click_storm_active') },
+            { left: blessingTimeLeft, max: 30, cls: 'buff-blessing', label: t('blessing_active') },
+          ]
+            .filter((b) => b.left > 0)
+            .map((b) => (
+              <div key={b.cls} className={`buff-indicator ${b.cls}`}>
+                <span>{b.label} · {Math.ceil(b.left)}s</span>
+                <div className="buff-timer" aria-hidden="true">
+                  <div className="buff-timer-fill" style={{ width: `${Math.min(100, (b.left / Math.max(b.max, b.left)) * 100)}%` }} />
+                </div>
+              </div>
+            ))}
         </div>
 
         <HoneyCounter />
@@ -96,8 +101,8 @@ export default function GamePage() {
             <div className="stat-value">{formatNumber(Math.floor(totalHoney))}</div>
             <div className="stat-label">Total</div>
           </div>
-          <div className="stat-item">
-            <div className="stat-value">+{formatNumber(honeyPerSecond)}</div>
+          <div className="stat-item" title={t('hps_effective')}>
+            <div className="stat-value">+{formatNumber(effectiveHps)}</div>
             <div className="stat-label">{t('honey_per_sec')}</div>
           </div>
           <div className="stat-item">
@@ -106,16 +111,32 @@ export default function GamePage() {
           </div>
         </div>
 
-        {/* Mobile shop toggle */}
-        <button
-          className="mc-button primary shop-toggle-mobile"
-          onClick={() => setShopOpen(!shopOpen)}
-          id="btn-shop-toggle"
-          style={{ marginTop: '8px' }}
-        >
-          {shopOpen ? '✕ ' + t('settings_close') : t('shop_title')}
-        </button>
+        {/* Mobile toggles */}
+        <div className="mobile-toggles">
+          <button
+            className="mc-button quests-toggle"
+            onClick={() => setQuestsOpen(!questsOpen)}
+            id="btn-quests-toggle"
+            aria-expanded={questsOpen}
+          >
+            {questsOpen ? '✕ ' + t('settings_close') : t('quests_title')}
+            {!questsOpen && questsReady > 0 && <span className="notif-dot">{questsReady}</span>}
+          </button>
+          <button
+            className="mc-button primary shop-toggle-mobile"
+            onClick={() => setShopOpen(!shopOpen)}
+            id="btn-shop-toggle"
+          >
+            {shopOpen ? '✕ ' + t('settings_close') : t('shop_title')}
+          </button>
+        </div>
       </div>
+
+      {/* Left column: season + daily quests */}
+      <aside className={`game-sidebar ${questsOpen ? 'open' : ''}`}>
+        <SeasonBadge />
+        <QuestsPanel />
+      </aside>
 
       {/* Upgrade shop panel (right side) */}
       <UpgradeShop isOpen={shopOpen} onToggle={() => setShopOpen(!shopOpen)} />

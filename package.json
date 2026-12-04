@@ -8,7 +8,9 @@
     "build": "vite build",
     "preview": "vite preview",
     "test:rules": "npx -y firebase-tools emulators:exec --project demo-bee --only firestore \"vitest run tests/firestore.rules.test.js\"",
-    "test": "vitest run tests/game.test.js"
+    "test": "vitest run tests/game.test.js",
+    "dev:emulators": "VITE_USE_EMULATORS=true vite",
+    "emulators": "npx -y firebase-tools emulators:start --project demo-bee --only auth,firestore"
   },
   "dependencies": {
     "@emailjs/browser": "^4.3.3",

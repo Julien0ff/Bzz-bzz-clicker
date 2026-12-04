@@ -2,16 +2,75 @@
 // Changelog Data — What's new in each version
 // ===================================================
 
-export const APP_VERSION = '4.7.1' // Version 4.7.1
+export const APP_VERSION = '4.8.0' // Version 4.8.0
 
 export const CHANGELOGS = [
+  {
+    version: '4.8.0',
+    title: '🐝 Mise à Jour 4.8.0 : Quêtes, Collection & Saisons',
+    title_fr: '🐝 Mise à Jour 4.8.0 : Quêtes, Collection & Saisons',
+    title_en: '🐝 Update 4.8.0: Quests, Collection & Seasons',
+    date: '4 Décembre 2026',
+    badge: 'ACTUELLE',
+    highlights: [
+      {
+        type: 'new',
+        icon: '📜',
+        label: 'Quêtes du jour',
+        label_fr: 'Quêtes du jour',
+        label_en: 'Daily quests',
+        desc: "3 quêtes chaque jour, un coffre quand elles sont toutes réclamées, et une série qui augmente les récompenses (+10% par jour, jusqu'à +100%).",
+        desc_fr: "3 quêtes chaque jour, un coffre quand elles sont toutes réclamées, et une série qui augmente les récompenses (+10% par jour, jusqu'à +100%).",
+        desc_en: '3 quests every day, a chest once all are claimed, and a streak that boosts rewards (+10% per day, up to +100%).',
+      },
+      {
+        type: 'new',
+        icon: '🐝',
+        label: "Collection d'abeilles",
+        label_fr: "Collection d'abeilles",
+        label_en: 'Bee collection',
+        desc: "16 abeilles à collectionner (abeilles dorées, coffre des quêtes, raids). Chacune donne un bonus permanent et monte jusqu'au niveau 5.",
+        desc_fr: "16 abeilles à collectionner (abeilles dorées, coffre des quêtes, raids). Chacune donne un bonus permanent et monte jusqu'au niveau 5.",
+        desc_en: '16 bees to collect (golden bees, quest chest, raids). Each gives a permanent bonus and levels up to 5.',
+      },
+      {
+        type: 'new',
+        icon: '❄️',
+        label: 'Saisons',
+        label_fr: 'Saisons',
+        label_en: 'Seasons',
+        desc: "Chaque saison apporte son bonus et son abeille légendaire exclusive. L'hiver : gains hors-ligne à 75% et quêtes +50%.",
+        desc_fr: "Chaque saison apporte son bonus et son abeille légendaire exclusive. L'hiver : gains hors-ligne à 75% et quêtes +50%.",
+        desc_en: 'Each season brings its bonus and an exclusive legendary bee. Winter: 75% offline earnings and +50% quest rewards.',
+      },
+      {
+        type: 'new',
+        icon: '🛒',
+        label: 'Achat ×10 / ×100 / Max',
+        label_fr: 'Achat ×10 / ×100 / Max',
+        label_en: 'Buy ×10 / ×100 / Max',
+        desc: "Achetez plusieurs ruches d'un coup, avec le temps restant avant de pouvoir vous les offrir.",
+        desc_fr: "Achetez plusieurs ruches d'un coup, avec le temps restant avant de pouvoir vous les offrir.",
+        desc_en: 'Buy several hives at once, with the time left until you can afford them.',
+      },
+      {
+        type: 'ui',
+        icon: '🎨',
+        label: 'Interface',
+        label_fr: 'Interface',
+        label_en: 'Interface',
+        desc: 'Barre latérale (saison et quêtes), minuteurs des bonus actifs, production réelle affichée, boutique plus lisible et navigation au clavier.',
+        desc_fr: 'Barre latérale (saison et quêtes), minuteurs des bonus actifs, production réelle affichée, boutique plus lisible et navigation au clavier.',
+        desc_en: 'Sidebar (season and quests), active buff timers, real production shown, a clearer shop and keyboard navigation.',
+      },
+    ],
+  },
   {
     version: '4.7.1',
     title: '🛠️ Mise à Jour 4.7.1 : Gains Hors-Ligne & Correctifs',
     title_fr: '🛠️ Mise à Jour 4.7.1 : Gains Hors-Ligne & Correctifs',
     title_en: '🛠️ Update 4.7.1: Offline Earnings & Fixes',
     date: '4 Décembre 2026',
-    badge: 'ACTUELLE',
     highlights: [
       {
         type: 'new',

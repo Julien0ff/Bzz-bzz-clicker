@@ -1563,3 +1563,496 @@ body {
 }
 
 
+
+/* ===================================================
+   v4.8 — Bulk buy, quests, seasons, collection
+   =================================================== */
+
+/* --- Left sidebar (season + quests) --- */
+.game-sidebar {
+  order: -1;
+  width: 290px;
+  min-width: 290px;
+  height: 100%;
+  overflow-y: auto;
+  padding: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  z-index: 2;
+  background: linear-gradient(90deg, rgba(15, 15, 26, 0.85), rgba(15, 15, 26, 0.4));
+  border-right: 4px solid var(--mc-border-dark);
+}
+
+.mobile-toggles {
+  display: flex;
+  gap: 8px;
+  margin-top: 8px;
+}
+
+.quests-toggle {
+  display: none;
+  position: relative;
+}
+
+.notif-dot {
+  position: absolute;
+  top: -8px;
+  right: -8px;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 4px;
+  border-radius: 9px;
+  background: var(--cannot-afford);
+  color: #fff;
+  font-size: 9px;
+  line-height: 18px;
+  text-align: center;
+  box-shadow: 0 0 0 2px var(--bg-darker);
+}
+
+@media (max-width: 1100px) {
+  .game-sidebar {
+    position: fixed;
+    left: -310px;
+    top: 48px;
+    height: calc(100vh - 48px);
+    transition: left 0.3s ease;
+    z-index: 40;
+    background: var(--bg-darker);
+  }
+  .game-sidebar.open {
+    left: 0;
+  }
+  .quests-toggle {
+    display: block;
+  }
+}
+
+/* --- Season badge --- */
+.season-badge {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 12px;
+  border: 2px solid var(--season-color);
+  border-radius: var(--panel-radius);
+  background: color-mix(in srgb, var(--season-color) 12%, transparent);
+  box-shadow: 0 0 14px color-mix(in srgb, var(--season-color) 25%, transparent);
+}
+
+.season-icon {
+  font-size: 26px;
+}
+
+.season-name {
+  font-size: 9px;
+  color: var(--season-color);
+  margin-bottom: 4px;
+}
+
+.season-bonus {
+  font-size: 8px;
+  line-height: 1.5;
+  color: var(--text-secondary);
+}
+
+/* --- Daily quests --- */
+.quests-panel {
+  padding: 12px;
+}
+
+.quests-title {
+  font-size: 10px;
+  color: var(--text-honey);
+  margin-bottom: 4px;
+}
+
+.quests-meta {
+  font-size: 7px;
+  color: var(--text-dim);
+  margin-bottom: 10px;
+}
+
+.quests-list {
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+}
+
+.quest {
+  display: grid;
+  grid-template-columns: 30px 1fr;
+  gap: 8px;
+  padding: 8px;
+  background: rgba(0, 0, 0, 0.25);
+  border: 2px solid var(--mc-border-dark);
+  border-radius: var(--panel-radius);
+}
+
+.quest.done {
+  border-color: var(--can-afford);
+  box-shadow: 0 0 10px rgba(93, 186, 59, 0.25);
+}
+
+.quest.claimed {
+  opacity: 0.55;
+}
+
+.quest-icon {
+  width: 30px;
+  height: 30px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border: 2px solid;
+  border-radius: 2px;
+  background: rgba(0, 0, 0, 0.3);
+}
+
+.quest-label {
+  font-size: 8px;
+  line-height: 1.5;
+  color: var(--text-primary);
+}
+
+.quest-bar {
+  height: 6px;
+  margin: 5px 0 3px;
+  background: rgba(0, 0, 0, 0.5);
+  border: 1px solid var(--mc-border-dark);
+}
+
+.quest-bar-fill {
+  height: 100%;
+  background: linear-gradient(90deg, var(--honey-dark), var(--honey-light));
+  transition: width 0.3s;
+}
+
+.quest-progress {
+  font-size: 7px;
+  color: var(--text-dim);
+}
+
+.quest-claim,
+.quest-claimed {
+  grid-column: 1 / -1;
+  font-size: 8px;
+  padding: 6px;
+  text-align: center;
+}
+
+.quest-claimed {
+  color: var(--can-afford);
+}
+
+.quest-chest {
+  width: 100%;
+  margin-top: 10px;
+  animation: buffPulse 1.2s infinite;
+}
+
+.quest-chest-state {
+  margin-top: 10px;
+  font-size: 7px;
+  line-height: 1.6;
+  color: var(--text-secondary);
+  text-align: center;
+}
+
+.quest-streak {
+  margin-top: 8px;
+  font-size: 8px;
+  color: #ff8c3a;
+  text-align: center;
+}
+
+/* --- Buffs with timer --- */
+.buff-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  align-items: center;
+  min-height: 40px;
+}
+
+.buff-indicator {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 4px;
+}
+
+.buff-timer {
+  height: 3px;
+  background: rgba(0, 0, 0, 0.45);
+}
+
+.buff-timer-fill {
+  height: 100%;
+  background: currentColor;
+  transition: width 0.1s linear;
+}
+
+/* --- Bulk buy selector --- */
+.buy-amount-bar {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 8px;
+  border-bottom: 2px solid var(--mc-border-dark);
+  background: rgba(0, 0, 0, 0.2);
+}
+
+.buy-amount-label {
+  font-size: 7px;
+  color: var(--text-dim);
+  margin-right: 4px;
+}
+
+.buy-amount-btn {
+  flex: 1;
+  padding: 6px 0;
+  font-family: 'Press Start 2P', monospace;
+  font-size: 8px;
+  color: var(--text-secondary);
+  background: var(--bg-panel-inner);
+  border: 2px solid var(--mc-border-dark);
+  cursor: pointer;
+}
+
+.buy-amount-btn:hover {
+  color: var(--text-primary);
+  border-color: var(--honey-darker);
+}
+
+.buy-amount-btn.active {
+  color: #1a1100;
+  background: var(--honey);
+  border-color: var(--honey-light);
+}
+
+/* --- Shop items --- */
+.upgrade-title-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 4px;
+}
+
+.upgrade-milestone-hint {
+  opacity: 0.65;
+  font-size: 10px;
+  margin-left: 6px;
+}
+
+.upgrade-qty {
+  color: var(--text-primary);
+  margin-right: 4px;
+}
+
+.upgrade-eta {
+  color: var(--text-dim);
+  font-size: 0.85em;
+  margin-left: 4px;
+}
+
+.upgrade-progress {
+  height: 3px;
+  margin-top: 5px;
+  background: rgba(0, 0, 0, 0.45);
+}
+
+.upgrade-progress-fill {
+  height: 100%;
+  background: var(--honey-dark);
+}
+
+/* Not affordable yet: keep it readable (was opacity 0.5 everywhere) */
+.upgrade-item.cannot-afford {
+  opacity: 0.72;
+}
+
+.upgrade-item.maxed {
+  opacity: 0.5;
+}
+
+.upgrade-item:focus-visible,
+.buy-amount-btn:focus-visible,
+.mc-button:focus-visible,
+.top-bar-btn:focus-visible {
+  outline: 2px solid var(--honey-light);
+  outline-offset: 2px;
+}
+
+.upgrade-item.locked {
+  opacity: 0.45;
+  cursor: default;
+  border-style: dashed;
+}
+
+.upgrade-item.locked:hover {
+  transform: none;
+  background: var(--bg-panel-inner);
+  border-color: var(--mc-border-dark);
+}
+
+/* --- Collection page --- */
+.collection-container {
+  max-width: 980px;
+  margin: 0 auto;
+  padding: 20px 16px 40px;
+  height: calc(100vh - 48px);
+  overflow-y: auto;
+}
+
+.collection-subtitle {
+  text-align: center;
+  font-size: 9px;
+  line-height: 1.7;
+  color: var(--text-secondary);
+  margin: 0 auto 16px;
+  max-width: 640px;
+}
+
+.collection-summary {
+  display: grid;
+  grid-template-columns: 220px 1fr;
+  gap: 16px;
+  align-items: center;
+  padding: 12px;
+  margin-bottom: 18px;
+  background: rgba(0, 0, 0, 0.25);
+  border: 2px solid var(--mc-border-dark);
+}
+
+.collection-count {
+  font-size: 10px;
+  color: var(--text-honey);
+}
+
+.collection-bonuses {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  align-items: center;
+  font-size: 8px;
+}
+
+.collection-bonus-chip {
+  padding: 4px 8px;
+  color: var(--can-afford);
+  border: 1px solid var(--can-afford);
+  background: rgba(93, 186, 59, 0.1);
+}
+
+.collection-dim {
+  color: var(--text-dim);
+}
+
+.collection-group h3 {
+  font-size: 10px;
+  margin: 14px 0 8px;
+}
+
+.collection-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(170px, 1fr));
+  gap: 10px;
+}
+
+.bee-card {
+  position: relative;
+  padding: 12px 10px;
+  text-align: center;
+  background: var(--bg-panel-inner);
+  border: 2px solid var(--mc-border-dark);
+  border-top: 4px solid var(--rarity-color);
+  border-radius: var(--panel-radius);
+}
+
+.bee-card.owned {
+  box-shadow: 0 0 14px color-mix(in srgb, var(--rarity-color) 25%, transparent);
+}
+
+.bee-card.unknown {
+  opacity: 0.55;
+}
+
+.bee-card-icon {
+  font-size: 30px;
+  margin-bottom: 6px;
+}
+
+.bee-card-name {
+  font-size: 9px;
+  color: var(--rarity-color);
+  margin-bottom: 6px;
+}
+
+.bee-card-level {
+  font-size: 8px;
+  color: var(--text-primary);
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  gap: 6px;
+}
+
+.bee-card-pips {
+  display: inline-flex;
+  gap: 2px;
+}
+
+.bee-card-pips i {
+  width: 6px;
+  height: 6px;
+  background: rgba(255, 255, 255, 0.15);
+}
+
+.bee-card-pips i.on {
+  background: var(--rarity-color);
+}
+
+.bee-card-bonus {
+  margin-top: 6px;
+  font-size: 8px;
+  color: var(--can-afford);
+}
+
+.bee-card-desc {
+  margin-top: 6px;
+  font-size: 7px;
+  line-height: 1.6;
+  color: var(--text-secondary);
+}
+
+.bee-card-season {
+  margin-top: 6px;
+  font-size: 7px;
+  color: var(--text-dim);
+}
+
+.bee-card-season.now {
+  color: var(--honey-light);
+}
+
+@media (max-width: 600px) {
+  .collection-summary {
+    grid-template-columns: 1fr;
+  }
+}
+
+/* --- Accessibility: respect "reduce motion" --- */
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}

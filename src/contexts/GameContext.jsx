@@ -16,6 +16,17 @@ import {
   getMilestoneMultiplier,
   BUILDING_MILESTONES,
 } from '../data/upgrades'
+import { getSeason } from '../data/seasons'
+import { getCollectionBonuses, MAX_BEE_LEVEL, BEES } from '../data/bees'
+import {
+  generateDailyQuests,
+  emptyQuestProgress,
+  getDateKey,
+  getPreviousDateKey,
+  getStreakMultiplier,
+  QUEST_REWARD_SECONDS,
+  QUEST_REWARD_MINIMUM,
+} from '../data/quests'
 
 const GameContext = createContext(null)
 
@@ -46,6 +57,54 @@ export const initialState = {
   lastSaved: null,
   // Gift system
   pendingGifts: [],      // array of { fromUid, fromName, type, amount, sentAt }
+  // Bee collection: { beeId: level }
+  beeCollection: {},
+  // Daily quests: { date, quests, progress, claimed, chestOpened, streak, lastChestDate }
+  daily: null,
+}
+
+// --- Season & bee collection multipliers ---
+export function getBonusMultipliers(state) {
+  const season = getSeason()
+  const bees = getCollectionBonuses(state?.beeCollection)
+  return {
+    season,
+    bees,
+    production: (1 + bees.production / 100) * (season.productionMulti || 1),
+    click: (1 + bees.click / 100) * (season.clickMulti || 1),
+    // Golden bee spawn interval multiplier (< 1 = more frequent)
+    goldenSpawn: (season.goldenSpawnMulti || 1) / (1 + bees.golden / 100),
+    offlineEfficiency: Math.min(1, (season.offlineEfficiency || OFFLINE_EFFICIENCY) + bees.offline / 100),
+    questReward: (season.questRewardMulti || 1) * (1 + bees.quest / 100),
+  }
+}
+
+// Adds to today's quest progress (no-op without an active day)
+function bumpQuest(daily, key, amount) {
+  if (!daily || !amount) return daily
+  return { ...daily, progress: { ...daily.progress, [key]: (daily.progress?.[key] || 0) + amount } }
+}
+
+// Honey reward for a daily quest (production-based, buffs excluded)
+export function getQuestReward(state, index) {
+  const quest = state.daily?.quests?.[index]
+  if (!quest) return 0
+  const baseHps = getEffectiveHPS({ ...state, frenzyTimeLeft: 0, blessingTimeLeft: 0 })
+  const { questReward } = getBonusMultipliers(state)
+  const raw = Math.max(QUEST_REWARD_MINIMUM[quest.difficulty], baseHps * QUEST_REWARD_SECONDS[quest.difficulty])
+  return Math.floor(raw * questReward * getStreakMultiplier(getActiveStreak(state.daily)))
+}
+
+// A streak only counts if the last chest was opened today or yesterday
+export function getActiveStreak(daily) {
+  if (!daily?.lastChestDate) return 0
+  const alive = daily.lastChestDate === daily.date || daily.lastChestDate === getPreviousDateKey(daily.date)
+  return alive ? daily.streak || 0 : 0
+}
+
+export function isQuestComplete(daily, index) {
+  const quest = daily?.quests?.[index]
+  return !!quest && (daily.progress?.[quest.type] || 0) >= quest.target
 }
 
 // --- Helper: Get prestige talent level ---
@@ -73,7 +132,9 @@ export function getEffectiveHPS(state) {
   const prestigeProdMulti = getPrestigeProductionMultiplier(talents)
   const friendMulti = 1 + Math.min(state.friendsCount || 0, 10) * 0.01
 
-  return (state.honeyPerSecond || 0) * achievementMulti * jellyMulti * friendMulti * frenzyMulti * blessingMulti * prestigeProdMulti
+  const bonusProdMulti = getBonusMultipliers(state).production
+
+  return (state.honeyPerSecond || 0) * achievementMulti * jellyMulti * friendMulti * frenzyMulti * blessingMulti * prestigeProdMulti * bonusProdMulti
 }
 
 // --- Offline earnings (no temporary buffs) ---
@@ -81,9 +142,10 @@ export const OFFLINE_EFFICIENCY = 0.5        // 50% of the normal production
 export const OFFLINE_MAX_SECONDS = 8 * 3600  // capped at 8 hours
 
 export function computeOfflineEarnings(savedState, friendsCount = 0) {
-  if (!savedState?.lastSaved) return { seconds: 0, amount: 0 }
+  const efficiency = getBonusMultipliers(savedState).offlineEfficiency
+  if (!savedState?.lastSaved) return { seconds: 0, amount: 0, efficiency }
   const elapsed = (Date.now() - new Date(savedState.lastSaved).getTime()) / 1000
-  if (!Number.isFinite(elapsed) || elapsed < 60) return { seconds: 0, amount: 0 }
+  if (!Number.isFinite(elapsed) || elapsed < 60) return { seconds: 0, amount: 0, efficiency }
 
   const seconds = Math.min(elapsed, OFFLINE_MAX_SECONDS)
   const talents = savedState.prestigeTalents || {}
@@ -95,8 +157,8 @@ export function computeOfflineEarnings(savedState, friendsCount = 0) {
     frenzyTimeLeft: 0,
     blessingTimeLeft: 0,
   })
-  const amount = effective * seconds * OFFLINE_EFFICIENCY
-  return { seconds, amount: Number.isFinite(amount) && amount > 0 ? amount : 0 }
+  const amount = effective * seconds * efficiency
+  return { seconds, amount: Number.isFinite(amount) && amount > 0 ? amount : 0, efficiency }
 }
 
 // --- Combo Tiers (shared with the combo gauge in GamePage) ---
@@ -199,9 +261,10 @@ export function getPrestigeProductionMultiplier(prestigeTalents) {
   return prodBoost * astralBoost * infiniteAsc * godhoodMulti
 }
 
-export function getFrenzyBaseDuration(prestigeTalents) {
+export function getFrenzyBaseDuration(prestigeTalents, beeCollection = null) {
   const level = getTalentLevel(prestigeTalents, 'frenzyDuration')
-  return 25 + (level * 10) // base 25s + 10s per level
+  const beeSeconds = getCollectionBonuses(beeCollection).frenzy
+  return 25 + (level * 10) + beeSeconds // base 25s + 10s per level + collection
 }
 
 export function getComboSpeedBonus(prestigeTalents) {
@@ -278,7 +341,8 @@ export function gameReducer(state, action) {
         prestigeClickMulti *
         comboMulti *
         critMulti *
-        doubleMulti
+        doubleMulti *
+        getBonusMultipliers(state).click
 
       const clickAmount = effectiveClickPower * totalMulti
 
@@ -286,6 +350,12 @@ export function gameReducer(state, action) {
       const comboSpeed = getComboSpeedBonus(talents)
       const newComboCount = state.comboCount + (1 * comboSpeed)
       const newComboTier = getComboTier(newComboCount)
+
+      let daily = bumpQuest(state.daily, 'clicks', 1)
+      daily = bumpQuest(daily, 'honey', clickAmount)
+      if (newComboTier === COMBO_TIERS.length - 1 && state.comboTier < COMBO_TIERS.length - 1) {
+        daily = bumpQuest(daily, 'fever', 1)
+      }
 
       return {
         ...state,
@@ -296,6 +366,7 @@ export function gameReducer(state, action) {
         comboCount: newComboCount,
         comboTier: newComboTier,
         comboDecayTimer: 0,
+        daily,
       }
     }
 
@@ -331,7 +402,8 @@ export function gameReducer(state, action) {
         achievementMulti *
         jellyMulti *
         friendMulti *
-        prestigeProdMulti
+        prestigeProdMulti *
+        getBonusMultipliers(state).production
 
       // Decay combo if not clicking
       const newDecayTimer = state.comboDecayTimer + delta
@@ -358,30 +430,35 @@ export function gameReducer(state, action) {
         comboCount: newComboCount,
         comboTier: newComboTier,
         comboDecayTimer: newDecayTimer,
+        daily: bumpQuest(bumpQuest(state.daily, 'honey', earned), 'playtime', delta),
       }
     }
 
     case 'GOLDEN_BEE_EFFECT': {
-      const frenzyDuration = getFrenzyBaseDuration(state.prestigeTalents)
-      const nextBeeCount = (state.goldenBeesClicked || 0) + 1
+      const frenzyDuration = getFrenzyBaseDuration(state.prestigeTalents, state.beeCollection)
+      const caught = {
+        ...state,
+        goldenBeesClicked: (state.goldenBeesClicked || 0) + 1,
+        daily: bumpQuest(state.daily, 'golden', 1),
+      }
 
       if (action.effectType === 'frenzy') {
-        return { ...state, frenzyTimeLeft: frenzyDuration, goldenBeesClicked: nextBeeCount }
+        return { ...caught, frenzyTimeLeft: frenzyDuration }
       } else if (action.effectType === 'click_storm') {
-        return { ...state, clickStormTimeLeft: 12, goldenBeesClicked: nextBeeCount }
+        return { ...caught, clickStormTimeLeft: 12 }
       } else if (action.effectType === 'honey_rain') {
         const effectiveHps = getEffectiveHPS(state)
         const bonus = action.bonus || Math.max(50000, Math.floor(effectiveHps * 900))
         return {
-          ...state,
+          ...caught,
           honey: state.honey + bonus,
           totalHoney: state.totalHoney + bonus,
-          goldenBeesClicked: nextBeeCount,
+          daily: bumpQuest(caught.daily, 'honey', bonus),
         }
       } else if (action.effectType === 'blessing') {
-        return { ...state, blessingTimeLeft: 30, goldenBeesClicked: nextBeeCount }
+        return { ...caught, blessingTimeLeft: 30 }
       }
-      return { ...state, goldenBeesClicked: nextBeeCount }
+      return caught
     }
 
     case 'PRESTIGE': {
@@ -408,6 +485,9 @@ export function gameReducer(state, action) {
         royalJelly: (state.royalJelly || 0) + jellyEarned,
         totalJellyClaimed: (state.totalJellyClaimed || 0) + jellyEarned,
         prestigeTalents: state.prestigeTalents, // keep prestige talents!
+        beeCollection: state.beeCollection || {},
+        daily: state.daily,
+        intermissionEnabled: state.intermissionEnabled,
       }
     }
 
@@ -448,6 +528,18 @@ export function gameReducer(state, action) {
     }
 
     case 'BUY_PRODUCTION_UPGRADE': {
+      // Bulk buy: repeat single purchases while affordable (exact same costs)
+      const quantity = Math.max(1, Math.floor(action.quantity || 1))
+      if (quantity > 1) {
+        let next = state
+        for (let i = 0; i < quantity; i++) {
+          const after = gameReducer(next, { type: 'BUY_PRODUCTION_UPGRADE', upgradeId: action.upgradeId })
+          if (after === next) break
+          next = after
+        }
+        return next
+      }
+
       const upgrade = PRODUCTION_UPGRADES.find((u) => u.id === action.upgradeId)
       if (!upgrade) return state
 
@@ -471,10 +563,22 @@ export function gameReducer(state, action) {
         upgrades: newUpgrades,
         honeyPerSecond: newHPS,
         clickPower: newClickPower,
+        daily: bumpQuest(state.daily, 'buildings', 1),
       }
     }
 
     case 'BUY_CLICK_UPGRADE': {
+      const quantity = Math.max(1, Math.floor(action.quantity || 1))
+      if (quantity > 1) {
+        let next = state
+        for (let i = 0; i < quantity; i++) {
+          const after = gameReducer(next, { type: 'BUY_CLICK_UPGRADE', upgradeId: action.upgradeId })
+          if (after === next) break
+          next = after
+        }
+        return next
+      }
+
       const upgrade = CLICK_UPGRADES.find((u) => u.id === action.upgradeId)
       if (!upgrade) return state
 
@@ -576,6 +680,60 @@ export function gameReducer(state, action) {
       return { ...state, pendingGifts: action.gifts || [] }
     }
 
+    // --- Daily quests ---
+    case 'ENSURE_DAY': {
+      const today = action.today || getDateKey()
+      if (state.daily?.date === today) return state
+      const baseHps = getEffectiveHPS({ ...state, frenzyTimeLeft: 0, blessingTimeLeft: 0 })
+      return {
+        ...state,
+        daily: {
+          date: today,
+          quests: generateDailyQuests(today, baseHps),
+          progress: emptyQuestProgress(),
+          claimed: [false, false, false],
+          chestOpened: false,
+          streak: state.daily?.streak || 0,
+          lastChestDate: state.daily?.lastChestDate || null,
+        },
+      }
+    }
+
+    case 'CLAIM_QUEST': {
+      const daily = state.daily
+      const i = action.index
+      if (!daily || daily.claimed?.[i] || !isQuestComplete(daily, i)) return state
+      const reward = getQuestReward(state, i)
+      const claimed = [...(daily.claimed || [false, false, false])]
+      claimed[i] = true
+      return {
+        ...state,
+        honey: state.honey + reward,
+        totalHoney: state.totalHoney + reward,
+        daily: { ...daily, claimed },
+      }
+    }
+
+    case 'OPEN_QUEST_CHEST': {
+      const daily = state.daily
+      if (!daily || daily.chestOpened || !daily.claimed?.every(Boolean)) return state
+      const streak = daily.lastChestDate === getPreviousDateKey(daily.date) ? (daily.streak || 0) + 1 : 1
+      const opened = { ...state, daily: { ...daily, chestOpened: true, streak, lastChestDate: daily.date } }
+      return action.beeId ? gameReducer(opened, { type: 'GRANT_BEE', beeId: action.beeId }) : opened
+    }
+
+    // --- Bee collection ---
+    case 'GRANT_BEE': {
+      if (!BEES.some((b) => b.id === action.beeId)) return state
+      const level = state.beeCollection?.[action.beeId] || 0
+      if (level >= MAX_BEE_LEVEL) {
+        // Already maxed: converted into 10 minutes of production
+        const bonus = Math.max(1000, getEffectiveHPS({ ...state, frenzyTimeLeft: 0, blessingTimeLeft: 0 }) * 600)
+        return { ...state, honey: state.honey + bonus, totalHoney: state.totalHoney + bonus }
+      }
+      return { ...state, beeCollection: { ...(state.beeCollection || {}), [action.beeId]: level + 1 } }
+    }
+
     case 'SET_LAST_SAVED': {
       return { ...state, lastSaved: action.time }
     }
@@ -609,12 +767,12 @@ export function GameProvider({ children }) {
     dispatch({ type: 'TICK', delta, friendsCount })
   }, [friendsCount])
 
-  const buyProductionUpgrade = useCallback((upgradeId) => {
-    dispatch({ type: 'BUY_PRODUCTION_UPGRADE', upgradeId })
+  const buyProductionUpgrade = useCallback((upgradeId, quantity = 1) => {
+    dispatch({ type: 'BUY_PRODUCTION_UPGRADE', upgradeId, quantity })
   }, [])
 
-  const buyClickUpgrade = useCallback((upgradeId) => {
-    dispatch({ type: 'BUY_CLICK_UPGRADE', upgradeId })
+  const buyClickUpgrade = useCallback((upgradeId, quantity = 1) => {
+    dispatch({ type: 'BUY_CLICK_UPGRADE', upgradeId, quantity })
   }, [])
 
   const buySynergyUpgrade = useCallback((synergyId) => {

@@ -63,6 +63,16 @@ Les règles se trouvent dans [`firestore.rules`](firestore.rules). Elles garanti
 npm run test:rules
 ```
 
+**Jouer en local sans toucher à la vraie base** (émulateurs Auth + Firestore) :
+
+```bash
+npm run emulators          # terminal 1
+node scripts/seed-emulator.mjs   # crée les clés TEST-AAAA-0001 à 0005
+npm run dev:emulators      # terminal 2
+```
+
+**Tests de la logique du jeu** : `npm test`
+
 ## 👨‍💻 Développé par
 
 Créé avec 💛 (et beaucoup de miel) par **Foxy**.

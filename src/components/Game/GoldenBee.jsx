@@ -1,5 +1,6 @@
 import React, { useState, useEffect } from 'react'
-import { useGame, getEffectiveHPS, getFrenzyBaseDuration, getTalentLevel } from '../../contexts/GameContext'
+import { useGame, getEffectiveHPS, getFrenzyBaseDuration, getTalentLevel, getBonusMultipliers } from '../../contexts/GameContext'
+import { awardRandomBee } from '../../utils/beeRewards'
 import { useLanguage } from '../../contexts/LanguageContext'
 import { formatNumber } from '../../data/upgrades'
 import placeholderImg from '../../../assets/no texture.png'
@@ -11,7 +12,7 @@ const BASE_MAX_SPAWN = 180 * 1000 // 180 seconds (3 mins)
 export default function GoldenBee() {
   const gameState = useGame()
   const { dispatch, prestigeTalents } = gameState
-  const { t } = useLanguage()
+  const { t, language } = useLanguage()
   const [active, setActive] = useState(false)
   const [position, setPosition] = useState({ top: 0, left: 0 })
   const [beeType, setBeeType] = useState('golden') // golden, diamond, storm, royal
@@ -19,7 +20,9 @@ export default function GoldenBee() {
 
   // Calculate spawn speed from prestige talent (up to 50% faster with max talent)
   const goldenSpeedLevel = prestigeTalents?.['goldenSpeed'] || 0
-  const spawnReduction = 1 - Math.min(0.50, goldenSpeedLevel * 0.125)
+  // Season (summer) and collection bees make golden bees more frequent
+  const bonusSpawn = getBonusMultipliers(gameState).goldenSpawn
+  const spawnReduction = (1 - Math.min(0.50, goldenSpeedLevel * 0.125)) * Math.round(bonusSpawn * 100) / 100
 
   useEffect(() => {
     let timeoutId
@@ -70,7 +73,12 @@ export default function GoldenBee() {
     const rand = Math.random()
     const hyperFrenzyLevel = getTalentLevel(prestigeTalents, 'hyperFrenzy')
     const frenzyMulti = 7 + (hyperFrenzyLevel * 5)
-    const frenzyDuration = getFrenzyBaseDuration(prestigeTalents)
+    const frenzyDuration = getFrenzyBaseDuration(prestigeTalents, gameState.beeCollection)
+
+    // 15% chance to also find a collectible bee
+    if (Math.random() < 0.15) {
+      setTimeout(() => awardRandomBee(dispatch, gameState, { language, source: '✨' }), 600)
+    }
 
     if (rand < 0.35) {
       dispatch({ type: 'GOLDEN_BEE_EFFECT', effectType: 'frenzy' })

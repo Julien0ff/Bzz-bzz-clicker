@@ -31,6 +31,13 @@ export function useGameLoop() {
     return () => clearInterval(id)
   }, [tick])
 
+  // Daily quests: start a new day when the date changes
+  useEffect(() => {
+    dispatch({ type: 'ENSURE_DAY' })
+    const id = setInterval(() => dispatch({ type: 'ENSURE_DAY' }), 5000)
+    return () => clearInterval(id)
+  }, [dispatch])
+
   // Auto-Clicker Loop (runs every 1 second if upgrade is owned)
   const hasAutoClicker = !!clickUpgrades?.['autoClicker']
   useEffect(() => {

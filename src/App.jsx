@@ -9,6 +9,7 @@ import { GameProvider, useGame } from './contexts/GameContext'
 import { useLanguage } from './contexts/LanguageContext'
 import LoginScreen from './components/Auth/LoginScreen'
 import GamePage from './pages/GamePage'
+import CollectionPage from './pages/CollectionPage'
 import Leaderboard from './components/Social/Leaderboard'
 import FriendsList from './components/Social/FriendsList'
 import StatisticsPanel from './components/Social/StatisticsPanel'
@@ -408,6 +409,14 @@ function TopBar({ onOpenChangelog }) {
             <span>{t('nav_friends')}</span>
           </button>
           <button
+            className={`top-bar-btn ${isActive('/collection')}`}
+            onClick={() => navigate('/collection')}
+            id="nav-collection"
+          >
+            <span style={{ fontSize: '11px', transform: 'translateY(-1px)' }}>🐝</span>
+            <span>{t('nav_collection')}</span>
+          </button>
+          <button
             className={`top-bar-btn ${isActive('/stats')}`}
             onClick={() => navigate('/stats')}
             id="nav-stats"
@@ -588,6 +597,7 @@ function AuthenticatedApp() {
           <Route path="/leaderboard" element={<Leaderboard />} />
           <Route path="/friends" element={<FriendsList />} />
           <Route path="/stats" element={<StatisticsPanel />} />
+          <Route path="/collection" element={<CollectionPage />} />
           <Route path="/admin" element={<AdminPanel />} />
         </Routes>
       </div>

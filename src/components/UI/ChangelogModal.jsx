@@ -98,7 +98,7 @@ export default function ChangelogModal({ isOpen, onClose }) {
             BEE CLICKER v{APP_VERSION}
           </div>
           <h2 style={{ margin: 0, fontSize: '13px', color: 'var(--text-primary)' }}>
-            📜 {language === 'fr' ? 'NOUVEAUTÉS DE LA VERSION 4.7.0' : 'WHAT\'S NEW IN VERSION 4.7.0'}
+            📜 {language === 'fr' ? `NOUVEAUTÉS DE LA VERSION ${APP_VERSION}` : `WHAT'S NEW IN VERSION ${APP_VERSION}`}
           </h2>
           <div style={{ fontSize: '8px', color: 'var(--text-dim)', marginTop: '4px' }}>
             {latestChangelog?.date}

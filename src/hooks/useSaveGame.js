@@ -8,7 +8,7 @@
 // - Listens to pendingGifts: friends append gifts to our save document.
 
 import { useEffect, useRef } from 'react'
-import { useGame, computeOfflineEarnings, OFFLINE_EFFICIENCY } from '../contexts/GameContext'
+import { useGame, computeOfflineEarnings } from '../contexts/GameContext'
 import { useAuth } from '../contexts/AuthContext'
 import { useLanguage } from '../contexts/LanguageContext'
 import { doc, setDoc, getDoc, onSnapshot } from 'firebase/firestore'
@@ -37,6 +37,8 @@ export const SAVE_FIELDS = [
   'royalJelly',
   'prestigeTalents',
   'intermissionEnabled',
+  'beeCollection',
+  'daily',
   'lastSaved',
 ]
 
@@ -58,6 +60,8 @@ export function buildSaveData(state) {
     royalJelly: state.royalJelly || 0,
     prestigeTalents: state.prestigeTalents || {},
     intermissionEnabled: state.intermissionEnabled || false,
+    beeCollection: state.beeCollection || {},
+    daily: state.daily || null,
     lastSaved: new Date().toISOString(),
   }
 }
@@ -116,7 +120,7 @@ export function useSaveGame() {
           const savedState = saveDoc.data()
           gameStateRef.current.loadSave(savedState)
 
-          const { seconds, amount } = computeOfflineEarnings(savedState, gameStateRef.current.friendsCount || 0)
+          const { seconds, amount, efficiency } = computeOfflineEarnings(savedState, gameStateRef.current.friendsCount || 0)
           if (amount > 0) {
             gameStateRef.current.dispatch({ type: 'ADD_HONEY', amount })
             const fr = languageRef.current === 'fr'
@@ -126,8 +130,8 @@ export function useSaveGame() {
                   type: 'success',
                   title: fr ? '🐝 Pendant votre absence…' : '🐝 While you were away…',
                   message: fr
-                    ? `Vos abeilles ont récolté +${formatNumber(amount)} 🍯\n(${formatDuration(seconds)} à ${OFFLINE_EFFICIENCY * 100}% de production)`
-                    : `Your bees gathered +${formatNumber(amount)} 🍯\n(${formatDuration(seconds)} at ${OFFLINE_EFFICIENCY * 100}% production)`,
+                    ? `Vos abeilles ont récolté +${formatNumber(amount)} 🍯\n(${formatDuration(seconds)} à ${Math.round(efficiency * 100)}% de production)`
+                    : `Your bees gathered +${formatNumber(amount)} 🍯\n(${formatDuration(seconds)} at ${Math.round(efficiency * 100)}% production)`,
                 },
               })
             )

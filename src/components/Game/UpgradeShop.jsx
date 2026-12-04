@@ -3,7 +3,7 @@
 // ===================================================
 
 import React, { useState } from 'react'
-import { useGame, getGlobalDiscount } from '../../contexts/GameContext'
+import { useGame, getGlobalDiscount, getEffectiveHPS } from '../../contexts/GameContext'
 import { useLanguage } from '../../contexts/LanguageContext'
 import {
   PRODUCTION_UPGRADES,
@@ -12,18 +12,61 @@ import {
   getUpgradeCost,
   getClickUpgradeCost,
   getSynergyCost,
+  getBulkPurchase,
   getMilestoneMultiplier,
   BUILDING_MILESTONES,
   formatNumber,
 } from '../../data/upgrades'
 import UpgradeItem from './UpgradeItem'
 
+const BUY_AMOUNTS = [1, 10, 100, 'max']
+
+// Only show what the player can reach: everything up to 2 tiers past the last one
+// owned, then one mystery teaser. Affordable items are always shown.
+function getVisibleTiers(list, owned, canAffordAt) {
+  let lastOwned = -1
+  list.forEach((u, i) => {
+    if ((owned[u.id] || 0) > 0) lastOwned = i
+  })
+  const visible = []
+  let teaser = null
+  list.forEach((u, i) => {
+    if (i <= lastOwned + 2 || canAffordAt(u)) visible.push(u)
+    else if (!teaser) teaser = u
+  })
+  return { visible, teaser }
+}
+
 export default function UpgradeShop({ isOpen, onToggle }) {
   const [activeTab, setActiveTab] = useState('production')
-  const { upgrades, clickUpgrades, synergyUpgrades, prestigeTalents, honey, buySynergyUpgrade } = useGame()
+  const [buyAmount, setBuyAmount] = useState(() => {
+    const saved = localStorage.getItem('bzz_buy_amount')
+    return saved === 'max' ? 'max' : Number(saved) || 1
+  })
+  const gameState = useGame()
+  const { upgrades, clickUpgrades, synergyUpgrades, prestigeTalents, honey, buySynergyUpgrade } = gameState
   const { t, getLocalized } = useLanguage()
 
   const discount = getGlobalDiscount(prestigeTalents, synergyUpgrades, upgrades)
+  const effectiveHps = getEffectiveHPS(gameState)
+
+  const chooseAmount = (amount) => {
+    setBuyAmount(amount)
+    localStorage.setItem('bzz_buy_amount', String(amount))
+  }
+
+  const production = getVisibleTiers(PRODUCTION_UPGRADES, upgrades, (u) => honey >= getUpgradeCost(u, upgrades[u.id] || 0, discount))
+  const clicks = getVisibleTiers(CLICK_UPGRADES, clickUpgrades, (u) => honey >= getClickUpgradeCost(u, clickUpgrades[u.id] || 0, discount))
+
+  const renderTeaser = (u, cost) => (
+    <div className="upgrade-item locked" key={`teaser-${u.id}`} aria-label="???">
+      <div className="upgrade-icon">❔</div>
+      <div className="upgrade-info">
+        <div className="upgrade-name">???</div>
+        <div className="upgrade-effect">{t('locked_upgrade', { cost: formatNumber(Math.max(0, cost - honey)) })}</div>
+      </div>
+    </div>
+  )
 
   return (
     <div className={`shop-panel ${isOpen ? 'open' : ''}`} id="shop-panel">
@@ -62,42 +105,80 @@ export default function UpgradeShop({ isOpen, onToggle }) {
         </button>
       </div>
 
+      {activeTab !== 'synergy' && (
+        <div className="buy-amount-bar" role="group" aria-label={t('buy_amount')}>
+          <span className="buy-amount-label">{t('buy_amount')}</span>
+          {BUY_AMOUNTS.map((amount) => (
+            <button
+              key={amount}
+              className={`buy-amount-btn ${buyAmount === amount ? 'active' : ''}`}
+              onClick={() => chooseAmount(amount)}
+              aria-pressed={buyAmount === amount}
+            >
+              {amount === 'max' ? t('buy_max') : `×${amount}`}
+            </button>
+          ))}
+        </div>
+      )}
+
       <div className="shop-items">
-        {activeTab === 'production' &&
-          PRODUCTION_UPGRADES.map((upgrade) => {
-            const count = upgrades[upgrade.id] || 0
-            const cost = getUpgradeCost(upgrade, count, discount)
-            const milestoneBoost = (prestigeTalents?.['milestonePower'] || 0) > 0 ? 2.5 : 2
-            const milestone = getMilestoneMultiplier(count, milestoneBoost)
-            const nextMilestone = BUILDING_MILESTONES.find((m) => count < m)
+        {activeTab === 'production' && (
+          <>
+            {production.visible.map((upgrade) => {
+              const count = upgrades[upgrade.id] || 0
+              const purchase = getBulkPurchase(
+                (n) => getUpgradeCost(upgrade, n, discount),
+                count,
+                buyAmount,
+                honey,
+                upgrade.maxCount
+              )
+              const milestoneBoost = (prestigeTalents?.['milestonePower'] || 0) > 0 ? 2.5 : 2
+              const milestone = getMilestoneMultiplier(count, milestoneBoost)
+              const nextMilestone = BUILDING_MILESTONES.find((m) => count < m)
 
-            return (
-              <UpgradeItem
-                key={upgrade.id}
-                upgrade={upgrade}
-                cost={cost}
-                count={count}
-                type="production"
-                milestone={milestone}
-                nextMilestone={nextMilestone}
-              />
-            )
-          })}
+              return (
+                <UpgradeItem
+                  key={upgrade.id}
+                  upgrade={upgrade}
+                  purchase={purchase}
+                  effectiveHps={effectiveHps}
+                  count={count}
+                  type="production"
+                  milestone={milestone}
+                  nextMilestone={nextMilestone}
+                />
+              )
+            })}
+            {production.teaser && renderTeaser(production.teaser, getUpgradeCost(production.teaser, 0, discount))}
+          </>
+        )}
 
-        {activeTab === 'click' &&
-          CLICK_UPGRADES.map((upgrade) => {
-            const count = clickUpgrades[upgrade.id] || 0
-            const cost = getClickUpgradeCost(upgrade, count, discount)
-            return (
-              <UpgradeItem
-                key={upgrade.id}
-                upgrade={upgrade}
-                cost={cost}
-                count={count}
-                type="click"
-              />
-            )
-          })}
+        {activeTab === 'click' && (
+          <>
+            {clicks.visible.map((upgrade) => {
+              const count = clickUpgrades[upgrade.id] || 0
+              const purchase = getBulkPurchase(
+                (n) => getClickUpgradeCost(upgrade, n, discount),
+                count,
+                buyAmount,
+                honey,
+                upgrade.maxCount
+              )
+              return (
+                <UpgradeItem
+                  key={upgrade.id}
+                  upgrade={upgrade}
+                  purchase={purchase}
+                  effectiveHps={effectiveHps}
+                  count={count}
+                  type="click"
+                />
+              )
+            })}
+            {clicks.teaser && renderTeaser(clicks.teaser, getClickUpgradeCost(clicks.teaser, 0, discount))}
+          </>
+        )}
 
         {activeTab === 'synergy' && (
           <>

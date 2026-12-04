@@ -19,6 +19,7 @@ import { useGame, getBossDamageMultiplier } from '../../contexts/GameContext'
 import { useLanguage } from '../../contexts/LanguageContext'
 import { formatNumber } from '../../data/upgrades'
 import { createAntiCheatTracker } from '../../utils/antiCheat'
+import { awardRandomBee } from '../../utils/beeRewards'
 import hornetImg from '../../../assets/Bee_(Dungeons).png'
 
 
@@ -120,7 +121,7 @@ export const BOSS_CONFIGS = [
 export default function CoopRaid() {
   const { user, userProfile, banUser } = useAuth()
   const gameState = useGame()
-  const { t, getLocalized } = useLanguage()
+  const { t, getLocalized, language } = useLanguage()
 
   // Anti-Cheat Tracker for Raid Boss
   const antiCheatRef = useRef(null)
@@ -532,6 +533,9 @@ export default function CoopRaid() {
       }
       return
     }
+
+    // Raid loot always contains a bee (at least rare)
+    setTimeout(() => awardRandomBee(gameState.dispatch, gameState, { minRarity: 'rare', language, source: '⚔️' }), 800)
 
     const jellyReward = roomData.rewardJelly || 5
     const honeyReward = roomData.rewardHoney || 500000000
